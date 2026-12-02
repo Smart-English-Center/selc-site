@@ -1,0 +1,7 @@
+Options -Indexes
+RewriteEngine On
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+RewriteRule ^contact/?$ /test-de-niveau/ [L,R=301]
+RewriteRule ^test-de-niveau$ /test-de-niveau/ [L,R=301]
+ErrorDocument 404 /index.html

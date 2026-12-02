@@ -1,0 +1,4 @@
+<FilesMatch "\.(csv|txt)$">
+  Require all denied
+</FilesMatch>
+Options -Indexes

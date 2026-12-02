@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test de niveau d’anglais | Smart English Learning Center</title>
+<link rel="icon" href="../assets/logo.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<style>
+.test{background:var(--gris);min-height:70vh}
+.boite{max-width:640px;margin:0 auto;background:#fff;border-top:6px solid var(--bleu);padding:32px 28px;display:flex;flex-direction:column;gap:18px}
+.boite h1{font-size:clamp(38px,6vw,52px);color:var(--bleu)}
+.champ{display:flex;flex-direction:column;gap:6px}
+.champ label{font-weight:600;font-size:15px}
+.champ input,.champ select{font:inherit;font-size:16px;padding:13px 14px;border:2px solid #CBD3EA;border-radius:6px;background:#fff;color:var(--nuit)}
+.champ input:focus,.champ select:focus{outline:none;border-color:var(--bleu)}
+.lien-discret{background:none;border:0;color:var(--txt2);text-decoration:underline;font:inherit;font-size:15px;cursor:pointer;align-self:center;padding:8px}
+.barre{height:10px;background:#E1E6F5;border-radius:99px;overflow:hidden}
+.barre div{height:100%;background:var(--rouge);transition:width .3s}
+.compteur{font-weight:700;color:var(--txt2);font-size:14px}
+.question{font-size:22px;font-weight:700;line-height:1.35}
+.choix{display:flex;flex-direction:column;gap:10px}
+.choix button{font:inherit;font-size:17px;text-align:left;padding:15px 16px;border:2px solid #CBD3EA;border-radius:8px;background:#fff;color:var(--nuit);cursor:pointer}
+.choix button:hover{border-color:var(--bleu);background:#F5F7FD}
+.niveau-res{font-family:'Barlow Condensed',sans-serif;font-size:44px;font-weight:800;color:var(--rouge);line-height:1}
+.erreur{color:var(--rouge);font-weight:600;font-size:14px;min-height:20px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<header class="site">
+<div class="wrap">
+<a class="marque" href="../"><img src="../assets/logo.jpg" alt="Logo Smart English Learning Center"><div><b>Smart English Learning Center</b><span>by Coach Olivier</span></div></a>
+<nav class="menu">
+<a href="../#methode">La méthode</a><a href="../#niveaux">Les niveaux</a><a href="../#offres">Les offres</a><a href="../#temoignages">Témoignages</a><a href="../#faq">FAQ</a>
+</nav>
+</div>
+</header>
+
+<main class="test pad">
+<div class="wrap">
+
+<form class="boite" id="ecran1" novalidate>
+<span class="kicker">Test de niveau</span>
+<h1>Ton test de niveau</h1>
+<p style="margin:0">Avant de commencer, dis-nous qui tu es. Ça prend 30 secondes.</p>
+<div class="champ"><label for="nom">Nom complet *</label><input id="nom" autocomplete="name" required></div>
+<div class="champ"><label for="whatsapp">Numéro WhatsApp *</label><input id="whatsapp" type="tel" autocomplete="tel" placeholder="+225 ..." required></div>
+<div class="champ"><label for="email">E-mail *</label><input id="email" type="email" autocomplete="email" required></div>
+<div class="champ"><label for="pays">Pays *</label>
+<select id="pays" required><option>Côte d’Ivoire</option><option>Sénégal</option><option>Mali</option><option>Burkina Faso</option><option>Guinée</option><option>Autre</option></select></div>
+<div class="champ"><label for="offre">Offre choisie *</label>
+<select id="offre" required>
+<option value="A">Groupe Semaine A (Lun · Mer · Ven)</option>
+<option value="B">Groupe Semaine B (Mar · Jeu · Sam)</option>
+<option value="WE">Groupe Week-end (Sam · Dim)</option>
+<option value="COACH">Coaching individuel</option>
+<option value="NSP" selected>Je ne sais pas encore</option>
+</select></div>
+<div class="erreur" id="err"></div>
+<button class="btn btn-rouge" type="submit">Je commence le test</button>
+<button class="lien-discret" type="button" id="zero">Je ne parle pas du tout anglais</button>
+</form>
+
+<div class="boite" id="ecran2" hidden>
+<span class="kicker">30 questions · environ 15 minutes</span>
+<p style="margin:0;color:var(--txt2)">Pas de stress, il n'y a pas de piège.</p>
+<div class="barre"><div id="prog" style="width:0%"></div></div>
+<span class="compteur" id="compteur">Question 1 / 30</span>
+<div class="question" id="question"></div>
+<div class="choix" id="choix"></div>
+</div>
+
+<div class="boite" id="ecran3" hidden>
+<span class="kicker">Ton résultat</span>
+<h1 id="bravo">Bravo !</h1>
+<p style="margin:0;font-size:18px">Ton niveau estimé :</p>
+<div class="niveau-res" id="niveau"></div>
+<p style="margin:0;color:var(--txt2)">Ce test donne une première idée. Coach Olivier confirme ton niveau avec toi avant ton entrée en groupe.</p>
+<a class="btn btn-rouge" id="wa" href="#" target="_blank" rel="noopener">Finaliser mon inscription sur WhatsApp</a>
+<a class="lien-discret" href="../">Retour à l'accueil</a>
+</div>
+
+</div>
+</main>
+
+<footer class="site">
+<div class="wrap">
+<div class="pile" style="gap:6px"><b>Smart English Learning Center · by Coach Olivier</b><span>+100 personnes formées dans 5 pays</span><a href="https://wa.me/2250153231090" target="_blank" rel="noopener">WhatsApp : +225 01 53 23 10 90</a></div>
+<div class="liens"><a href="../#methode">La méthode</a><a href="../#offres">Les offres</a><a href="./">Test de niveau</a><a href="../#faq">FAQ</a></div>
+<span>© 2026</span>
+</div>
+</footer>
+
+<script>
+var Q=[
+["My sister ___ two children.",["have","has","haves","is having"],1],
+["___ your brother work in Abidjan?",["Do","Is","Does","Are"],2],
+["I usually go to work ___ bus.",["in","with","by","on"],2],
+["This is Aminata. ___ husband is a doctor.",["His","Her","She","Hers"],1],
+["How ___ brothers do you have?",["much","many","more","lot"],1],
+["I ___ my keys. I can't open the door.",["lose","have lost","am losing","was lose"],1],
+["When I was a child, I ___ play football every evening in Yopougon.",["use to","used to","was used to","am used to"],1],
+["She didn't ___ to the meeting yesterday.",["came","come","comes","coming"],1],
+["This is the ___ restaurant in Cocody.",["more good","better","best","most good"],2],
+["You ___ wear a tie for the interview; it's not compulsory.",["mustn't","don't have to","can't","shouldn't to"],1],
+["How long ___ it take to go from Abidjan to Yamoussoukro?",["is","does","takes","do"],1],
+["I have worked here ___ three years.",["since","for","during","ago"],1],
+["I'm looking forward to ___ you in Dakar.",["see","seeing","seen","be seeing"],1],
+["If I ___ more time, I would learn Spanish too.",["have","had","would have","will have"],1],
+["She asked me where ___.",["did I live","I lived","do I live","I did live"],1],
+["The man ___ car was stolen called the police.",["who","which","whose","that"],2],
+["By the time we arrived at the airport, the plane ___.",["left","has left","had left","was leaving"],2],
+["I'm not used to ___ up so early.",["get","getting","got","be getting"],1],
+["You ___ have told me earlier! Now it's too late.",["should","must","would","can"],0],
+["The new bridge ___ next year.",["will build","is building","will be built","builds"],2],
+["He's very good ___ negotiating with clients.",["in","on","at","for"],2],
+["If she hadn't missed the bus, she ___ at the office now.",["would be","would have been","will be","had been"],0],
+["I'd rather you ___ the report before the meeting.",["send","sent","will send","to send"],1],
+["No sooner ___ the contract than the client changed his mind.",["we had signed","had we signed","we signed","did we signed"],1],
+["It's high time we ___ a decision about the budget.",["make","made","will make","are making"],1],
+["The manager denied ___ the documents.",["to lose","having lost","to have lost","lose"],1],
+["She is said ___ the company in 2015.",["to found","founding","to have founded","having founded"],2],
+["Not only ___ late, but he also forgot the presentation.",["he arrived","did he arrive","he did arrive","arrived he"],1],
+["The project, ___ was delayed several times, is finally finished.",["that","which","what","who"],1],
+["Had I known about the traffic, I ___ earlier.",["would leave","left","would have left","will have left"],2]
+];
+var OFFRES={A:"Groupe Semaine A",B:"Groupe Semaine B",WE:"Groupe Week-end",COACH:"Coaching individuel",NSP:"Je ne sais pas encore"};
+var $=function(id){return document.getElementById(id)};
+var p=new URLSearchParams(location.search).get("offre");
+if(p&&OFFRES[p])$("offre").value=p;
+var info={},i=0,score=0;
+
+function lire(){
+ info={nom:$("nom").value.trim(),whatsapp:$("whatsapp").value.trim(),email:$("email").value.trim(),pays:$("pays").value,offre:OFFRES[$("offre").value]};
+ if(!info.nom||!info.whatsapp||!info.email){$("err").textContent="Remplis ton nom, ton numéro WhatsApp et ton e-mail.";return false}
+ if(!/^\S+@\S+\.\S+$/.test(info.email)){$("err").textContent="Vérifie ton adresse e-mail.";return false}
+ $("err").textContent="";return true;
+}
+function montrer(n){["ecran1","ecran2","ecran3"].forEach(function(e,k){$(e).hidden=(k!==n-1)});window.scrollTo(0,0)}
+function poser(){
+ var q=Q[i];
+ $("compteur").textContent="Question "+(i+1)+" / 30";
+ $("prog").style.width=(i/Q.length*100)+"%";
+ $("question").textContent=q[0];
+ $("choix").innerHTML="";
+ var ordre=[0,1,2,3].sort(function(){return Math.random()-.5});
+ ordre.forEach(function(k,pos){
+  var t=q[1][k];
+  var b=document.createElement("button");b.type="button";
+  b.textContent=String.fromCharCode(97+pos)+") "+t;
+  b.onclick=function(){if(k===q[2])score++;i++;if(i<Q.length)poser();else finir(niveauDe(score))};
+  $("choix").appendChild(b);
+ });
+}
+function niveauDe(s){return s<=9?"A1 · Débutant":s<=16?"A2 · Élémentaire":s<=23?"B1 · Intermédiaire":"B2 · Avancé"}
+function finir(niv,sansTest){
+ var prenom=info.nom.split(/\s+/)[0];
+ $("bravo").textContent="Bravo "+prenom+" !";
+ $("niveau").textContent=niv;
+ var msg="Bonjour Coach Olivier, je viens de faire le test de niveau. Nom : "+info.nom+". Niveau : "+niv+". Offre choisie : "+info.offre+". Je veux réserver ma place pour la vague de janvier 2027.";
+ $("wa").href="https://wa.me/2250153231090?text="+encodeURIComponent(msg);
+ montrer(3);
+ enregistrer(niv,sansTest?null:score);
+}
+function enregistrer(niv,s){
+ try{fetch("../api/test.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({niveau:niv,score:s},info))}).catch(function(){})}catch(e){}
+}
+$("ecran1").addEventListener("submit",function(e){e.preventDefault();if(lire()){i=0;score=0;montrer(2);poser()}});
+$("zero").addEventListener("click",function(){if(lire())finir("Débutant (A0)",true)});
+</script>
+</body>
+</html>
