@@ -1,6 +1,7 @@
 <?php
 // Page d'administration de Coach Olivier (lien privé ?t=...).
 require __DIR__ . '/lib.php';
+@set_time_limit(150);
 $t = require_admin();
 $pdo = db();
 if (isset($_GET['audio']) || isset($_GET['taudio'])) {

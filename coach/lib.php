@@ -151,7 +151,7 @@ function wa_call(array $body): array {
   if (!$secret) return ['ok' => false, 'err' => 'non configuré'];
   $ch = curl_init('https://nragylizsaywvnlvzogy.supabase.co/functions/v1/' . ($body['_fn'] ?? 'wa'));
   unset($body['_fn']);
-  curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60,
+  curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 110,
     CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_POSTFIELDS => json_encode(['secret' => $secret] + $body)]);
   $raw = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
   $r = json_decode((string)$raw, true);
