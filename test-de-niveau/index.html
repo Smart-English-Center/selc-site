@@ -254,7 +254,7 @@ $("ecran4").addEventListener("submit",function(e){
   if(r.ok){
    $("bravo").textContent="Merci "+nom.split(/\s+/)[0]+" !";
    $("wa").href="https://wa.me/2250153231090?text="+encodeURIComponent("Bonjour Coach Olivier, je viens de faire le test de niveau et mon inscription sur le site. Nom : "+nom+".");
-   if(window.selcPixel)selcPixel("Lead",{content_name:"Inscription test de niveau",content_category:$("offre").value});
+   if(window.selcPixel)selcPixel("CompleteRegistration",{content_name:"Test de niveau + inscription",content_category:$("offre").value});
    montrer(5);
   }else{$("err").textContent=r.err||"L'envoi n'a pas marché. Réessaie.";$("envoyer").disabled=false;$("envoyer").textContent="Envoyer mon inscription"}
  }).catch(function(){$("err").textContent="Pas de connexion. Vérifie ta connexion internet et réessaie.";$("envoyer").disabled=false;$("envoyer").textContent="Envoyer mon inscription"});

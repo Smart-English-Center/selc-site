@@ -107,3 +107,25 @@ footer.site a:hover{color:#fff}
  .cadre img{height:430px}
  .wa-flottant span{display:none}
 }
+
+/* Formulaire « Réserver ma place » */
+.resa-intro{text-align:center;max-width:620px;margin:10px auto 22px;font-size:18px}
+.resa{max-width:560px;margin:0 auto;background:#fff;color:var(--nuit);padding:28px 24px;border-radius:8px;display:flex;flex-direction:column;gap:16px;text-align:left}
+.resa .champ{display:flex;flex-direction:column;gap:6px;border:0;padding:0;margin:0}
+.resa .champ label,.resa legend{font-weight:600;font-size:15px;padding:0;margin-bottom:6px}
+.resa input,.resa select{font:inherit;font-size:16px;padding:13px 14px;border:2px solid #CBD3EA;border-radius:6px;background:#fff;color:var(--nuit)}
+.resa input:focus,.resa select:focus{outline:none;border-color:var(--bleu)}
+.resa .tel{display:flex;gap:8px}.resa .tel select{flex:0 0 110px}.resa .tel input{flex:1;min-width:0}
+.puces{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.puces label{cursor:pointer;margin:0}.puces input{position:absolute;opacity:0;pointer-events:none}
+.puces span{display:block;height:100%;padding:12px;border:2px solid #CBD3EA;border-radius:8px;font-weight:500;font-size:15px;line-height:1.3}
+.puces input:checked+span{border-color:var(--bleu);background:#EEF1FC;color:var(--bleu);font-weight:700}
+.puces input:focus-visible+span{outline:3px solid var(--rouge)}
+.resa .erreur{color:var(--rouge);font-weight:600;font-size:14px;min-height:18px;margin:0}
+.resa .aide{color:var(--txt2);font-size:13px;margin:0;text-align:center}
+.resa button[disabled]{opacity:.5;cursor:not-allowed}
+.resa-ok{text-align:center}.resa-ok h3{font-family:'Barlow Condensed',sans-serif;font-size:36px;color:var(--bleu);margin:0}
+.piege{position:absolute!important;left:-9999px!important;width:1px;height:1px}
+.lien-clair{color:#fff;text-decoration:underline;font-weight:600}
+[hidden]{display:none!important}
+@media(max-width:520px){.puces{grid-template-columns:1fr}}

@@ -130,6 +130,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   } elseif ($a === 'test_reopen') {
     $pdo->prepare("UPDATE test_invites SET submitted_at=NULL, started_at=NULL, status='envoyé', answers=NULL, writing=NULL, audio=NULL, grammar_score=NULL, vocab_score=NULL, ai_json=NULL, writing_scores=NULL, speaking_scores=NULL, total=NULL, verdict=NULL, published_at=NULL WHERE id=?")->execute([(int)$_POST['id']]);
     $msg = 'Test rouvert : l\'étudiant peut le refaire avec le même lien.'; $tab = 'tests';
+  } elseif ($a === 'prosp_status') {
+    $st = (string)($_POST['status'] ?? '');
+    if (in_array($st, ['à contacter', 'contacté', 'test envoyé', 'pas intéressé'], true)) {
+      $pdo->prepare('UPDATE prospects SET status=?, updated_at=?, contacted_at=CASE WHEN ?=\'contacté\' THEN COALESCE(contacted_at, ?) ELSE contacted_at END, test_sent_at=CASE WHEN ?=\'test envoyé\' THEN ? ELSE test_sent_at END WHERE id=?')
+        ->execute([$st, date('c'), $st, date('c'), $st, date('c'), (int)$_POST['id']]);
+    }
+    if (isset($_POST['note'])) $pdo->prepare('UPDATE prospects SET note=? WHERE id=?')->execute([$s('note', 500), (int)$_POST['id']]);
+    $tab = 'prospects';
   } elseif ($a === 'insc_archiver') {
     $pdo->prepare("UPDATE inscriptions SET status=CASE status WHEN 'archivé' THEN 'nouveau' ELSE 'archivé' END, updated_at=? WHERE id=?")->execute([date('c'), (int)$_POST['id']]);
     $tab = 'inscriptions';
@@ -152,7 +160,8 @@ echo '<h1>Tableau de bord des cours</h1>';
 echo '<nav class="tabs">';
 $nNew = (int)$pdo->query("SELECT COUNT(*) FROM inscriptions WHERE status='nouveau'")->fetchColumn();
 $nT = (int)$pdo->query("SELECT COUNT(*) FROM test_invites WHERE status='rendu'")->fetchColumn();
-foreach (['bord' => 'Tableau de bord', 'inscriptions' => 'Inscriptions' . ($nNew ? " ($nNew)" : ''), 'tests' => 'Tests' . ($nT ? " ($nT)" : ''), 'rapports' => 'Rapports', 'groupes' => 'Groupes', 'etudiants' => 'Étudiants', 'coachs' => 'Coachs'] as $k => $l)
+$nP = (int)$pdo->query("SELECT COUNT(*) FROM prospects WHERE status='à contacter'")->fetchColumn();
+foreach (['bord' => 'Tableau de bord', 'prospects' => 'Prospects' . ($nP ? " ($nP)" : ''), 'inscriptions' => 'Inscriptions' . ($nNew ? " ($nNew)" : ''), 'tests' => 'Tests' . ($nT ? " ($nT)" : ''), 'rapports' => 'Rapports', 'groupes' => 'Groupes', 'etudiants' => 'Étudiants', 'coachs' => 'Coachs'] as $k => $l)
   echo '<a class="' . ($tab === $k ? 'on' : '') . '" href="' . h($u(['tab' => $k])) . '">' . $l . '</a>';
 echo '</nav>';
 if ($msg) echo '<div class="flash">' . h($msg) . '</div>';
@@ -217,6 +226,33 @@ if ($tab === 'bord') {
 }
 
 // ---------- Inscriptions ----------
+// ---------- Prospects (formulaire « Réserver ma place ») ----------
+if ($tab === 'prospects') {
+  $show = ($_GET['voir'] ?? '') === 'tout';
+  echo '<p>' . ($show ? '<a class="btn petit clair" href="' . h($u(['tab' => 'prospects'])) . '">Masquer « pas intéressé »</a>' : '<a class="btn petit clair" href="' . h($u(['tab' => 'prospects', 'voir' => 'tout'])) . '">Voir aussi « pas intéressé »</a>') . '</p>';
+  $rows = $pdo->query("SELECT p.*, (SELECT COUNT(*) FROM inscriptions i WHERE i.whatsapp=p.whatsapp) AS fait FROM prospects p " . ($show ? '' : "WHERE status<>'pas intéressé' ") . "ORDER BY CASE status WHEN 'à contacter' THEN 0 WHEN 'contacté' THEN 1 WHEN 'test envoyé' THEN 2 ELSE 3 END, created_at DESC LIMIT 300")->fetchAll();
+  if (!$rows) echo '<div class="card"><p>Aucun prospect pour l\'instant. Ils arrivent ici dès qu\'une personne remplit « Réserver ma place » sur le site.</p></div>';
+  $codes = ['Groupe Semaine A' => 'A', 'Groupe Semaine B' => 'B', 'Groupe Week-end' => 'WE', 'Coaching individuel' => 'COACH'];
+  foreach ($rows as $r) {
+    $pr = explode(' ', trim($r['name']))[0];
+    $hello = "Bonjour $pr, c'est Coach Olivier de Smart English Learning Center. Merci pour ta demande de place pour la vague de janvier 2027. Est-ce que tu as quelques minutes pour qu'on en parle ?";
+    $lien = 'https://smartenglishlearningcenter.com/test-de-niveau/' . (isset($codes[$r['offer']]) ? '?offre=' . $codes[$r['offer']] : '');
+    $test = "Bonjour $pr ! Comme convenu, voici ton test de niveau : $lien\n\nÇa prend 15 minutes (30 questions + un petit oral de 2 minutes). Fais-le dans un endroit calme, ouvre le lien avec Chrome (ou Safari sur iPhone) et autorise le micro. À très vite !";
+    $pc = ['à contacter' => 'r', 'contacté' => 'o', 'test envoyé' => 'v', 'pas intéressé' => 'g'][$r['status']] ?? 'g';
+    $form = fn($st, $lbl, $cls = 'petit clair') => '<form method="post" action="' . h($u(['tab' => 'prospects'])) . '" style="display:inline"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="prosp_status"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><input type="hidden" name="status" value="' . h($st) . '"><button class="btn ' . $cls . '" type="submit">' . $lbl . '</button></form> ';
+    echo '<div class="card"><h2 style="margin-bottom:4px">' . h($r['name']) . ' <span class="pill ' . $pc . '">' . h(ucfirst($r['status'])) . '</span>' . ($r['fait'] ? ' <span class="pill v">Test fait ✓</span>' : '') . '</h2>';
+    echo '<p style="margin:4px 0">WhatsApp : <b>+' . h($r['whatsapp']) . '</b> · ' . h($r['offer']) . ' · <i>' . h($r['motivation']) . '</i><br><small>Reçu le ' . h(date('d/m/Y à H:i', strtotime($r['created_at']))) . ($r['test_sent_at'] ? ' · test envoyé le ' . h(date('d/m/Y', strtotime($r['test_sent_at']))) : '') . '</small></p>';
+    echo '<p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">';
+    echo '<a class="btn petit" target="_blank" rel="noopener" href="https://wa.me/' . h($r['whatsapp']) . '?text=' . rawurlencode($hello) . '">1. Lui écrire sur WhatsApp</a>';
+    echo $form('contacté', 'Marquer « contacté »');
+    echo '<a class="btn petit" target="_blank" rel="noopener" href="https://wa.me/' . h($r['whatsapp']) . '?text=' . rawurlencode($test) . '" onclick="var f=this.nextElementSibling;setTimeout(function(){f.submit()},400)">2. Envoyer le test de niveau</a>';
+    echo '<form method="post" action="' . h($u(['tab' => 'prospects'])) . '" style="display:none"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="prosp_status"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><input type="hidden" name="status" value="test envoyé"></form>';
+    echo $r['status'] === 'pas intéressé' ? $form('à contacter', 'Remettre « à contacter »') : $form('pas intéressé', 'Pas intéressé / pas sérieux');
+    echo '</p>';
+    echo '<form method="post" action="' . h($u(['tab' => 'prospects'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="prosp_status"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><input type="hidden" name="status" value="' . h($r['status']) . '"><div class="row"><div style="flex:1"><label>Note (après l\'appel)</label><input type="text" name="note" value="' . h((string)$r['note']) . '" placeholder="Ex. : rappeler samedi, veut le week-end…"></div></div><p><button class="btn petit clair" type="submit">Enregistrer la note</button></p></form></div>';
+  }
+}
+
 if ($tab === 'inscriptions') {
   $show = ($_GET['voir'] ?? '') === 'tout';
   $rows = $pdo->query("SELECT * FROM inscriptions " . ($show ? '' : "WHERE status='nouveau' ") . "ORDER BY CASE status WHEN 'nouveau' THEN 0 WHEN 'validé' THEN 1 ELSE 2 END, created_at DESC LIMIT 200")->fetchAll();
