@@ -38,6 +38,8 @@
 button[disabled]{opacity:.45;cursor:not-allowed}
 [hidden]{display:none!important}
 </style>
+<script src="../assets/pixel.js"></script>
+<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=4700437573535341&ev=PageView&noscript=1"></noscript>
 </head>
 <body>
 
@@ -194,8 +196,8 @@ function poser(){
  });
 }
 function niveauDe(s){return s<=9?"A1":s<=16?"A2":s<=23?"B1":"B2"}
-$("go").onclick=function(){i=0;score=0;montrer(2);poser()};
-$("zero").onclick=function(){score=null;niveau="A0 (déclare ne pas parler anglais)";montrer(4)};
+$("go").onclick=function(){if(window.selcPixel)selcPixel("ViewContent",{content_name:"Test de niveau"});i=0;score=0;montrer(2);poser()};
+$("zero").onclick=function(){if(window.selcPixel)selcPixel("ViewContent",{content_name:"Test de niveau"});score=null;niveau="A0 (déclare ne pas parler anglais)";montrer(4)};
 
 // Enregistrement oral (1 à 2 minutes)
 var MIN=60,MAX=120,rec=null,flux=null,morceaux=[],t0=0,tic=null;
@@ -252,6 +254,7 @@ $("ecran4").addEventListener("submit",function(e){
   if(r.ok){
    $("bravo").textContent="Merci "+nom.split(/\s+/)[0]+" !";
    $("wa").href="https://wa.me/2250153231090?text="+encodeURIComponent("Bonjour Coach Olivier, je viens de faire le test de niveau et mon inscription sur le site. Nom : "+nom+".");
+   if(window.selcPixel)selcPixel("Lead",{content_name:"Inscription test de niveau",content_category:$("offre").value});
    montrer(5);
   }else{$("err").textContent=r.err||"L'envoi n'a pas marché. Réessaie.";$("envoyer").disabled=false;$("envoyer").textContent="Envoyer mon inscription"}
  }).catch(function(){$("err").textContent="Pas de connexion. Vérifie ta connexion internet et réessaie.";$("envoyer").disabled=false;$("envoyer").textContent="Envoyer mon inscription"});
