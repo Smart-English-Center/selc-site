@@ -3,9 +3,15 @@
 require __DIR__ . '/lib.php';
 $t = require_admin();
 $pdo = db();
-if (isset($_GET['audio'])) {
-  $q = $pdo->prepare('SELECT audio_file FROM inscriptions WHERE id=?'); $q->execute([(int)$_GET['audio']]);
-  $file = $q->fetchColumn(); $path = $file ? data_dir() . '/enregistrements/' . basename($file) : '';
+if (isset($_GET['audio']) || isset($_GET['taudio'])) {
+  if (isset($_GET['taudio'])) {
+    $q = $pdo->prepare('SELECT audio FROM test_invites WHERE id=?'); $q->execute([(int)$_GET['taudio']]);
+    $list = json_decode((string)$q->fetchColumn(), true) ?: []; $n = (int)($_GET['q'] ?? 0);
+    $path = isset($list[$n]['file']) ? data_dir() . '/tests/' . (int)$_GET['taudio'] . '/' . basename($list[$n]['file']) : '';
+  } else {
+    $q = $pdo->prepare('SELECT audio_file FROM inscriptions WHERE id=?'); $q->execute([(int)$_GET['audio']]);
+    $file = $q->fetchColumn(); $path = $file ? data_dir() . '/enregistrements/' . basename($file) : '';
+  }
   if (!$path || !is_file($path)) { http_response_code(404); exit; }
   $types = ['m4a' => 'audio/mp4', 'ogg' => 'audio/ogg', 'mp3' => 'audio/mpeg', 'wav' => 'audio/wav', 'webm' => 'audio/webm'];
   $size = filesize($path); $start = 0; $end = $size - 1;
@@ -71,6 +77,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       else { $pdo->prepare('UPDATE inscriptions SET devoirs_error=? WHERE id=?')->execute([mb_substr((string)($r['err'] ?? 'erreur'), 0, 300), $ins['id']]); $msg = 'Inscription aux devoirs impossible : ' . ($r['err'] ?? 'erreur'); }
     } else $msg = 'Valide d\'abord le niveau final, puis choisis la date de début (il faut aussi un e-mail).';
     $tab = 'inscriptions';
+  } elseif ($a === 'wa_secret' && preg_match('/^[a-f0-9]{40}$/', (string)($_POST['secret'] ?? ''))) {
+    set_setting('wa_secret', (string)$_POST['secret']); $msg = 'Clé WhatsApp et IA enregistrée.'; $tab = 'tests';
+  } elseif ($a === 'test_new' && $s('name') !== '' && test_def((string)($_POST['level'] ?? ''))) {
+    $tok = new_token();
+    $pdo->prepare('INSERT INTO test_invites(token, level, name, whatsapp, email, created_at) VALUES(?,?,?,?,?,?)')
+      ->execute([$tok, strtolower((string)$_POST['level']), $s('name'), preg_replace('/\D/', '', $s('whatsapp', 30)), $s('email'), date('c')]);
+    $msg = 'Test créé pour ' . $s('name') . '. Envoie-lui le lien ci-dessous.'; $tab = 'tests'; $_GET['id'] = (string)$pdo->lastInsertId();
+  } elseif ($a === 'test_ai') {
+    $q = $pdo->prepare('SELECT * FROM test_invites WHERE id=?'); $q->execute([(int)$_POST['id']]); $inv = $q->fetch();
+    if ($inv && ($def = test_def($inv['level']))) {
+      $W = $def['writing'];
+      $r = wa_call(['_fn' => 'ai-test-writing', 'level' => $def['level'], 'words' => $W['words'][0] . '-' . $W['words'][1],
+        'subject' => $W['title'] . "\n" . $W['intro'] . "\n- " . implode("\n- ", $W['points']) . "\n" . $W['outro'],
+        'criteria' => array_map(fn($c) => ['label' => $c[0], 'max' => $c[1]], $W['criteria']), 'text' => $inv['writing']]);
+      if (!empty($r['ok'])) { $pdo->prepare('UPDATE test_invites SET ai_json=? WHERE id=?')->execute([json_encode($r, JSON_UNESCAPED_UNICODE), $inv['id']]); $msg = 'Proposition de l\'IA prête : vérifie et ajuste les notes.'; }
+      else $msg = 'IA indisponible : ' . ($r['err'] ?? 'erreur') . '. Tu peux noter toi-même.';
+    }
+    $tab = 'tests'; $_GET['id'] = (string)(int)$_POST['id'];
+  } elseif ($a === 'test_save' || $a === 'test_publish') {
+    $q = $pdo->prepare('SELECT * FROM test_invites WHERE id=?'); $q->execute([(int)$_POST['id']]); $inv = $q->fetch();
+    if ($inv && $inv['submitted_at'] && ($def = test_def($inv['level']))) {
+      $clip = fn($arr, $crit) => array_map(fn($c, $i) => max(0, min((float)$c[1], round((float)str_replace(',', '.', (string)($arr[$i] ?? 0)) * 2) / 2)), $crit, array_keys($crit));
+      $ws = $clip((array)($_POST['w'] ?? []), $def['writing']['criteria']); $ss = $clip((array)($_POST['sp'] ?? []), $def['speaking']['criteria']);
+      $total = (int)round($inv['grammar_score'] + $inv['vocab_score'] + array_sum($ws) + array_sum($ss));
+      $verdict = $total >= $def['pass'] ? 'Réussi' : 'À retravailler';
+      $pdo->prepare("UPDATE test_invites SET writing_scores=?, speaking_scores=?, comment=?, total=?, verdict=?, status=CASE WHEN published_at IS NULL THEN 'corrigé' ELSE status END WHERE id=?")
+        ->execute([json_encode($ws), json_encode($ss), mb_substr(trim((string)($_POST['comment'] ?? '')), 0, 3000), $total, $verdict, $inv['id']]);
+      $msg = 'Correction enregistrée : ' . $total . '/100 (' . $verdict . ').';
+      if ($a === 'test_publish') {
+        $link = 'https://smartenglishlearningcenter.com/resultat/?t=' . $inv['token'];
+        $first = explode(' ', trim($inv['name']))[0];
+        $okMail = false;
+        if (filter_var($inv['email'], FILTER_VALIDATE_EMAIL)) {
+          $body = "Bonjour $first,\n\nTon test de fin de niveau " . $def['level'] . " est corrigé.\nTa note : $total/100 — " . ($verdict === 'Réussi' ? 'Bravo, tu as validé le niveau ' . $def['level'] . ' ! 🎉' : 'Niveau à retravailler. Courage, on continue ensemble 💪') . "\n\nVoir le détail et les commentaires de Coach Olivier :\n$link\n\nSmart English Learning Center · by Coach Olivier\nWhatsApp : +225 01 53 23 10 90\n";
+          $okMail = @mail($inv['email'], '=?UTF-8?B?' . base64_encode('Ton résultat — Test de fin de niveau ' . $def['level'] . ' · SELC') . '?=', $body,
+            "From: Smart English Learning Center <academy@smartenglishlearningcenter.com>\r\nReply-To: academy@smartenglishlearningcenter.com\r\nContent-Type: text/plain; charset=UTF-8\r\n");
+        }
+        $wa = 'non envoyé';
+        if ($inv['whatsapp'] && setting('wa_secret')) {
+          $r = wa_call(['action' => 'send_template', 'to' => $inv['whatsapp'], 'name' => 'resultat_test_niveau', 'lang' => 'fr', 'components' => [
+            ['type' => 'body', 'parameters' => array_map(fn($x) => ['type' => 'text', 'text' => (string)$x], [$first, $def['level'], $total])],
+            ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $inv['token']]]]]]);
+          $wa = !empty($r['ok']) ? 'envoyé' : 'échec : ' . mb_substr((string)($r['body']['error']['message'] ?? $r['err'] ?? 'erreur'), 0, 120);
+        }
+        $pdo->prepare("UPDATE test_invites SET published_at=COALESCE(published_at, ?), status='publié', sent_email=?, sent_wa=? WHERE id=?")->execute([date('c'), $okMail ? 1 : 0, $wa, $inv['id']]);
+        $msg .= ' Résultat publié. E-mail : ' . ($okMail ? 'envoyé' : 'non envoyé') . ' · WhatsApp : ' . $wa . '.';
+      }
+    }
+    $tab = 'tests'; $_GET['id'] = (string)(int)$_POST['id'];
+  } elseif ($a === 'test_reopen') {
+    $pdo->prepare("UPDATE test_invites SET submitted_at=NULL, started_at=NULL, status='envoyé', answers=NULL, writing=NULL, audio=NULL, grammar_score=NULL, vocab_score=NULL, ai_json=NULL, writing_scores=NULL, speaking_scores=NULL, total=NULL, verdict=NULL, published_at=NULL WHERE id=?")->execute([(int)$_POST['id']]);
+    $msg = 'Test rouvert : l\'étudiant peut le refaire avec le même lien.'; $tab = 'tests';
   } elseif ($a === 'insc_archiver') {
     $pdo->prepare("UPDATE inscriptions SET status=CASE status WHEN 'archivé' THEN 'nouveau' ELSE 'archivé' END, updated_at=? WHERE id=?")->execute([date('c'), (int)$_POST['id']]);
     $tab = 'inscriptions';
@@ -92,7 +150,8 @@ page_head('Administration');
 echo '<h1>Tableau de bord des cours</h1>';
 echo '<nav class="tabs">';
 $nNew = (int)$pdo->query("SELECT COUNT(*) FROM inscriptions WHERE status='nouveau'")->fetchColumn();
-foreach (['bord' => 'Tableau de bord', 'inscriptions' => 'Inscriptions' . ($nNew ? " ($nNew)" : ''), 'rapports' => 'Rapports', 'groupes' => 'Groupes', 'etudiants' => 'Étudiants', 'coachs' => 'Coachs'] as $k => $l)
+$nT = (int)$pdo->query("SELECT COUNT(*) FROM test_invites WHERE status='rendu'")->fetchColumn();
+foreach (['bord' => 'Tableau de bord', 'inscriptions' => 'Inscriptions' . ($nNew ? " ($nNew)" : ''), 'tests' => 'Tests' . ($nT ? " ($nT)" : ''), 'rapports' => 'Rapports', 'groupes' => 'Groupes', 'etudiants' => 'Étudiants', 'coachs' => 'Coachs'] as $k => $l)
   echo '<a class="' . ($tab === $k ? 'on' : '') . '" href="' . h($u(['tab' => $k])) . '">' . $l . '</a>';
 echo '</nav>';
 if ($msg) echo '<div class="flash">' . h($msg) . '</div>';
@@ -190,6 +249,60 @@ if ($tab === 'inscriptions') {
       echo '<form method="post" action="' . h($u(['tab' => 'inscriptions'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="insc_devoirs"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><div class="row"><div><label>Premier jour de devoirs</label><input type="date" name="start" value="' . h($def) . '"></div></div><p><button class="btn" type="submit">' . ($r['devoirs_token'] ? 'Mettre à jour les devoirs' : 'Inscrire aux devoirs WhatsApp') . '</button></p></form></div>';
     }
     echo '<form method="post" action="' . h($u(['tab' => 'inscriptions'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="insc_archiver"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><button class="btn petit clair" type="submit">' . ($r['status'] === 'archivé' ? 'Remettre en nouveau' : 'Archiver (doublon, pas sérieux…)') . '</button></form></div>';
+  }
+}
+
+// ---------- Tests de fin de niveau ----------
+if ($tab === 'tests') {
+  $levels = test_levels();
+  if (!setting('wa_secret')) echo '<div class="card"><form method="post" action="' . h($u(['tab' => 'tests'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="wa_secret"><label>Clé WhatsApp + IA (installation)</label><input type="text" name="secret" autocomplete="off"><p><button class="btn petit" type="submit">Enregistrer</button></p></form></div>';
+  $id = (int)($_GET['id'] ?? 0);
+  $inv = null; if ($id) { $q = $pdo->prepare('SELECT * FROM test_invites WHERE id=?'); $q->execute([$id]); $inv = $q->fetch(); }
+  if ($inv) {
+    $def = test_def($inv['level']); $link = 'https://smartenglishlearningcenter.com/test-fin-de-niveau/?t=' . $inv['token'];
+    $first = explode(' ', trim($inv['name']))[0];
+    echo '<p><a class="btn petit clair" href="' . h($u(['tab' => 'tests'])) . '">← Tous les tests</a></p>';
+    echo '<div class="card"><h2 style="margin-top:0">' . h($inv['name']) . ' · ' . h($def['level'] ?? $inv['level']) . ' <span class="pill ' . ($inv['status'] === 'publié' ? 'v' : ($inv['status'] === 'rendu' ? 'r' : 'g')) . '">' . h(ucfirst($inv['status'])) . '</span></h2>';
+    echo '<p style="margin:0">📱 ' . h($inv['whatsapp'] ? '+' . $inv['whatsapp'] : '—') . ' · ✉️ ' . h($inv['email'] ?: '—') . '</p>';
+    $wa = 'https://wa.me/' . $inv['whatsapp'] . '?text=' . rawurlencode('Bonjour ' . $first . ' ! Voici ton test de fin de niveau ' . ($def['level'] ?? '') . ' 📝 Fais-le dans un endroit calme, avec ton téléphone (Chrome ou Safari) : ' . $link . ' — Bon courage ! Coach Olivier · Smart English Learning Center');
+    echo '<p>Lien du test : <code>' . h($link) . '</code><br>' . ($inv['whatsapp'] ? '<a href="' . h($wa) . '" target="_blank" rel="noopener">Envoyer le lien sur WhatsApp</a>' : '') . '</p></div>';
+    if ($inv['submitted_at'] && $def) {
+      [$g, $v, $det] = test_scores($def, json_decode((string)$inv['answers'], true) ?: []);
+      $ai = json_decode((string)$inv['ai_json'], true) ?: [];
+      $ws = json_decode((string)$inv['writing_scores'], true); $ss = json_decode((string)$inv['speaking_scores'], true);
+      echo '<div class="kpis"><div class="kpi"><b>' . $g . ' / ' . count($def['grammar']) . '</b><span>Grammar (auto)</span></div><div class="kpi"><b>' . $v . ' / ' . count($def['vocabulary']) . '</b><span>Vocabulary (auto)</span></div><div class="kpi"><b>' . ($inv['total'] !== null ? (int)$inv['total'] . ' / 100' : '—') . '</b><span>Total ' . h($inv['verdict'] ?? '') . '</span></div></div>';
+      echo '<div class="card"><details><summary>Voir les erreurs de grammaire et de vocabulaire</summary><div class="scroll"><table><tr><th>Partie</th><th>Question</th><th>Réponse</th><th>Bonne réponse</th></tr>';
+      foreach (['grammar' => 'Grammar', 'vocabulary' => 'Vocabulary'] as $k => $lab) foreach ($det[$k] as $i => $d) if (!$d['ok']) echo '<tr><td>' . $lab . ' ' . ($i + 1) . '</td><td>' . h($d['q']) . '</td><td class="ko">' . h($d['given']) . '</td><td class="ok">' . h($d['right']) . '</td></tr>';
+      echo '</table></div></details></div>';
+      echo '<form method="post" action="' . h($u(['tab' => 'tests'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="id" value="' . (int)$inv['id'] . '">';
+      $W = $def['writing']; $nw = str_word_count((string)$inv['writing']);
+      echo '<div class="card"><h2>✍️ Writing /25</h2><p class="muted">' . h($W['title']) . ' · ' . $nw . ' mots (demandé : ' . $W['words'][0] . '-' . $W['words'][1] . ')</p><p style="white-space:pre-line;background:var(--gris);padding:12px">' . h($inv['writing']) . '</p>';
+      if ($ai) { echo '<p><b>Proposition de l\'IA</b></p>'; foreach ($ai['corrections'] ?? [] as $c) echo '<p style="margin:4px 0">❌ <s>' . h($c['original']) . '</s> → ✅ <b>' . h($c['corrected']) . '</b> <span class="muted">' . h($c['explanation']) . '</span></p>'; }
+      echo '<div class="row">';
+      foreach ($W['criteria'] as $i => $c) { $val = $ws[$i] ?? ($ai['scores'][$i]['score'] ?? ''); echo '<div><label>' . h($c[0]) . ' /' . $c[1] . '</label><input type="number" step="0.5" min="0" max="' . $c[1] . '" name="w[' . $i . ']" value="' . h((string)$val) . '"' . (isset($ai['scores'][$i]['reason']) ? ' title="' . h($ai['scores'][$i]['reason']) . '"' : '') . '></div>'; }
+      echo '</div><p><button class="btn petit clair" type="submit" name="a" value="test_ai">' . ($ai ? '🔁 Refaire la proposition IA' : '🤖 Proposition de correction IA') . '</button></p></div>';
+      echo '<div class="card"><h2>🎙️ Speaking /25</h2>';
+      $aud = json_decode((string)$inv['audio'], true) ?: [];
+      foreach ($def['speaking']['questions'] as $i => $qq) echo '<p style="margin:10px 0 4px"><b>' . ($i + 1) . '. ' . h($qq[0]) . '</b> <span class="muted">' . (isset($aud[$i]['sec']) ? floor($aud[$i]['sec'] / 60) . ' min ' . ($aud[$i]['sec'] % 60) . ' s' : '') . '</span></p><audio controls preload="none" style="width:100%" src="' . h($u(['taudio' => $inv['id'], 'q' => $i])) . '"></audio>';
+      echo '<div class="row" style="margin-top:10px">';
+      foreach ($def['speaking']['criteria'] as $i => $c) echo '<div><label>' . h($c[0]) . ' /' . $c[1] . '</label><input type="number" step="0.5" min="0" max="' . $c[1] . '" name="sp[' . $i . ']" value="' . h((string)($ss[$i] ?? '')) . '"></div>';
+      echo '</div></div>';
+      $com = $inv['comment'] ?? ($ai['comment'] ?? '');
+      echo '<div class="card"><h2>💬 Ton commentaire pour l\'étudiant</h2><textarea name="comment" rows="5" style="width:100%">' . h($com) . '</textarea>';
+      echo '<p><button class="btn" type="submit" name="a" value="test_save">Enregistrer</button> <button class="btn rouge" type="submit" name="a" value="test_publish">' . ($inv['published_at'] ? 'Mettre à jour et renvoyer' : 'Valider et envoyer le résultat') . '</button></p>';
+      if ($inv['published_at']) echo '<p class="muted">Publié le ' . h(date('d/m/Y H:i', strtotime($inv['published_at']))) . ' · e-mail : ' . ($inv['sent_email'] ? 'envoyé' : 'non envoyé') . ' · WhatsApp : ' . h($inv['sent_wa'] ?? '—') . ' · <a href="https://smartenglishlearningcenter.com/resultat/?t=' . h($inv['token']) . '" target="_blank" rel="noopener">voir la page résultat</a></p>';
+      echo '</div></form>';
+      echo '<form method="post" action="' . h($u(['tab' => 'tests'])) . '" onsubmit="return confirm(\'Effacer ses réponses et lui permettre de refaire le test ?\')"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="test_reopen"><input type="hidden" name="id" value="' . (int)$inv['id'] . '"><button class="btn petit clair" type="submit">Rouvrir le test (effacer ses réponses)</button></form>';
+    } else echo '<p class="muted">L\'étudiant n\'a pas encore envoyé son test.</p>';
+  } else {
+    echo '<div class="card"><h2>Envoyer un test de fin de niveau</h2><form method="post" action="' . h($u(['tab' => 'tests'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="test_new"><div class="row"><div><label>Nom complet</label><input type="text" name="name" required></div><div><label>WhatsApp (avec indicatif)</label><input type="text" name="whatsapp" placeholder="225 07 00 00 00 00"></div><div><label>E-mail</label><input type="email" name="email"></div><div><label>Test</label><select name="level">';
+    foreach ($levels as $k => $d) echo '<option value="' . h($k) . '">' . h($d['title']) . ' (' . h($d['subtitle']) . ')</option>';
+    echo '</select></div></div><p><button class="btn rouge" type="submit">Créer le lien du test</button></p></form><p class="muted">Tests disponibles : ' . h(implode(', ', array_map(fn($d) => $d['level'], $levels))) . '</p></div>';
+    $rows = $pdo->query("SELECT * FROM test_invites ORDER BY CASE status WHEN 'rendu' THEN 0 WHEN 'corrigé' THEN 1 WHEN 'commencé' THEN 2 WHEN 'envoyé' THEN 3 ELSE 4 END, created_at DESC LIMIT 200")->fetchAll();
+    echo '<div class="card"><h2>Tests</h2><div class="scroll"><table><tr><th>Étudiant</th><th>Niveau</th><th>Statut</th><th>Note</th><th></th></tr>';
+    if (!$rows) echo '<tr><td colspan="5" class="muted">Aucun test pour l\'instant.</td></tr>';
+    foreach ($rows as $r) echo '<tr><td>' . h($r['name']) . '</td><td>' . h(strtoupper($r['level'])) . '</td><td><span class="pill ' . ($r['status'] === 'publié' ? 'v' : ($r['status'] === 'rendu' ? 'r' : ($r['status'] === 'corrigé' ? 'o' : 'g'))) . '">' . h(ucfirst($r['status'])) . '</span></td><td>' . ($r['total'] !== null ? (int)$r['total'] . '/100' : '') . '</td><td><a class="btn petit' . ($r['status'] === 'rendu' ? '' : ' clair') . '" href="' . h($u(['tab' => 'tests', 'id' => $r['id']])) . '">' . ($r['status'] === 'rendu' ? 'Corriger' : 'Ouvrir') . '</a></td></tr>';
+    echo '</table></div></div>';
   }
 }
 

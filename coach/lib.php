@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS students (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL REFERENCES groups(id), coach_id INTEGER REFERENCES coaches(id), date TEXT NOT NULL, start_time TEXT, end_time TEXT, lesson TEXT, comment TEXT, cancelled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, UNIQUE(group_id, date));
 CREATE TABLE IF NOT EXISTS attendance (session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, student_id INTEGER NOT NULL REFERENCES students(id), present INTEGER NOT NULL, PRIMARY KEY(session_id, student_id));
 CREATE TABLE IF NOT EXISTS alerts_sent (k TEXT PRIMARY KEY, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS test_invites (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, level TEXT NOT NULL, name TEXT NOT NULL, whatsapp TEXT, email TEXT, status TEXT NOT NULL DEFAULT 'envoyé', created_at TEXT NOT NULL, started_at TEXT, submitted_at TEXT, answers TEXT, writing TEXT, audio TEXT, grammar_score INTEGER, vocab_score INTEGER, ai_json TEXT, writing_scores TEXT, speaking_scores TEXT, comment TEXT, total INTEGER, verdict TEXT, published_at TEXT, sent_email INTEGER, sent_wa TEXT);
 CREATE TABLE IF NOT EXISTS inscriptions (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, name TEXT NOT NULL, whatsapp TEXT NOT NULL UNIQUE, email TEXT, country TEXT, city TEXT, offer TEXT, consent_wa INTEGER NOT NULL DEFAULT 0, score INTEGER, suggested_level TEXT, audio_file TEXT, audio_seconds INTEGER, status TEXT NOT NULL DEFAULT 'nouveau', final_level TEXT, student_id INTEGER, note TEXT);
 SQL);
   $cols = array_column($pdo->query('PRAGMA table_info(students)')->fetchAll(), 'name');
@@ -119,6 +120,42 @@ function devoirs_call(array $body): array {
   $r = json_decode((string)$raw, true);
   if (!is_array($r)) return ['ok' => false, 'err' => 'Pas de réponse du système de devoirs (' . ($cerr ?: $code) . ').'];
   return $r;
+}
+
+// ---------- Tests de fin de niveau ----------
+function test_levels(): array {
+  $out = [];
+  foreach (glob(__DIR__ . '/tests/*.php') as $f) { $d = require $f; $out[strtolower($d['level'])] = $d; }
+  ksort($out); return $out;
+}
+function test_def(string $level): ?array {
+  $f = __DIR__ . '/tests/' . preg_replace('/[^a-z0-9-]/', '', strtolower($level)) . '.php';
+  return is_file($f) ? require $f : null;
+}
+/** Mélange stable (même ordre à chaque rechargement pour un même lien). */
+function seeded_shuffle(array $a, string $seed): array {
+  usort($a, fn($x, $y) => strcmp(md5($seed . $x), md5($seed . $y)));
+  return $a;
+}
+function test_scores(array $def, array $answers): array {
+  $g = 0; $v = 0; $det = ['grammar' => [], 'vocabulary' => []];
+  foreach (['grammar', 'vocabulary'] as $part) foreach ($def[$part] as $i => $q) {
+    $given = (string)($answers[$part][$i] ?? ''); $ok = $given === $q[1][0];
+    if ($ok) { if ($part === 'grammar') $g++; else $v++; }
+    $det[$part][] = ['q' => $q[0], 'given' => $given, 'right' => $q[1][0], 'ok' => $ok];
+  }
+  return [$g, $v, $det];
+}
+function wa_call(array $body): array {
+  $secret = setting('wa_secret');
+  if (!$secret) return ['ok' => false, 'err' => 'non configuré'];
+  $ch = curl_init('https://nragylizsaywvnlvzogy.supabase.co/functions/v1/' . ($body['_fn'] ?? 'wa'));
+  unset($body['_fn']);
+  curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60,
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_POSTFIELDS => json_encode(['secret' => $secret] + $body)]);
+  $raw = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+  $r = json_decode((string)$raw, true);
+  return is_array($r) ? $r + ['_http' => $code] : ['ok' => false, 'err' => 'HTTP ' . $code];
 }
 
 function page_head(string $title): void {

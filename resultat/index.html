@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Mon résultat | Smart English Learning Center</title>
+<link rel="icon" href="../assets/logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/devoirs.css">
+<style>
+.note{font-family:'Barlow Condensed',sans-serif;font-size:72px;font-weight:800;line-height:1;color:var(--bleu)}
+.note small{font-size:32px;color:var(--txt2)}
+.verdict{font-family:'Barlow Condensed',sans-serif;font-size:26px;font-weight:800;text-transform:uppercase;padding:6px 14px;align-self:flex-start;color:#fff}
+.verdict.ok{background:#1F7A3E}.verdict.ko{background:var(--rouge)}
+.ligne-p{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #E1E6F5}
+.ligne-p b{color:var(--bleu)}
+</style>
+</head>
+<body>
+<header class="site"><div class="wrap"><a class="marque" href="../"><img src="../assets/logo.jpg" alt="Logo Smart English Learning Center"><div><b>Smart English Learning Center</b><span>by Coach Olivier</span></div></a></div></header>
+<main class="dv" id="app"><p class="charge">Chargement de ton résultat…</p></main>
+<p class="pied">Smart English Learning Center · by Coach Olivier</p>
+<script>
+var T=new URLSearchParams(location.search).get("t")||"",app=document.getElementById("app");
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function n(x){return Math.round(x*10)/10}
+fetch("../api/test-fin.php?r=1&t="+encodeURIComponent(T)).then(function(r){return r.json()}).then(function(d){
+ if(!d.ok){app.innerHTML='<div class="carte"><h1>Lien non valable</h1></div>';return}
+ if(!d.published){app.innerHTML='<div class="carte"><h1>Bientôt !</h1><p>Bonjour '+esc(d.name)+', Coach Olivier corrige ton test '+esc(d.level)+'. Ton résultat arrive très vite.</p></div>';return}
+ var ok=d.verdict==="Réussi",h='<div class="carte rouge"><span class="etiquette">'+esc(d.title)+' · '+esc(d.subtitle)+'</span><h1>'+(ok?'Bravo '+esc(d.name)+' ! 🎉':'Courage '+esc(d.name)+' 💪')+'</h1><div class="note">'+d.total+'<small> / 100</small></div><span class="verdict '+(ok?'ok':'ko')+'">'+(ok?'Niveau '+esc(d.level)+' validé':'À retravailler')+'</span>'+
+ '<p class="muted">Réussite à partir de '+d.pass+'/100.</p></div>';
+ h+='<div class="carte"><h2>Détail</h2>'+d.parts.map(function(p){return'<div class="ligne-p"><span>'+esc(p[0])+'</span><b>'+n(p[1])+' / '+p[2]+'</b></div>'}).join("")+'</div>';
+ if(d.comment)h+='<div class="carte"><h2>Le mot de Coach Olivier</h2><p style="white-space:pre-line">'+esc(d.comment)+'</p></div>';
+ h+='<div class="carte"><h3>✍️ Writing</h3>'+d.writing_criteria.map(function(c){return'<div class="ligne-p"><span>'+esc(c[0])+'</span><b>'+n(c[1])+' / '+c[2]+'</b></div>'}).join("");
+ if(d.corrections&&d.corrections.length)h+='<p><b>Tes corrections</b></p>'+d.corrections.map(function(c){return'<div class="corr"><span class="avant">'+esc(c.original)+'</span><span class="apres">→ '+esc(c.corrected)+'</span><span class="regle">'+esc(c.explanation)+'</span></div>'}).join("");
+ h+='</div><div class="carte"><h3>🎙️ Speaking</h3>'+d.speaking_criteria.map(function(c){return'<div class="ligne-p"><span>'+esc(c[0])+'</span><b>'+n(c[1])+' / '+c[2]+'</b></div>'}).join("")+'</div>';
+ app.innerHTML=h;
+}).catch(function(){app.innerHTML='<div class="carte"><h1>Pas de connexion</h1><p>Recharge la page.</p></div>'});
+</script>
+</body>
+</html>

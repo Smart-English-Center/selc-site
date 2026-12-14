@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Test de fin de niveau | Smart English Learning Center</title>
+<link rel="icon" href="../assets/logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/devoirs.css">
+<style>
+.etapes{display:flex;gap:6px}.etapes span{flex:1;height:8px;border-radius:99px;background:#D5DBEF}.etapes span.on{background:var(--rouge)}.etapes span.fait{background:var(--bleu)}
+.q-num{font-family:'Barlow Condensed',sans-serif;font-weight:800;color:var(--rouge);font-size:20px;margin-right:6px}
+.points{margin:0;padding-left:22px}
+.rec-q{border-top:1px solid #E1E6F5;padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.rec-q:first-of-type{border-top:0;padding-top:0}
+.rec-q .fr{color:var(--txt2);font-size:15px}
+.barre-env{height:12px;background:#E1E6F5;border-radius:99px;overflow:hidden}.barre-env div{height:100%;background:var(--rouge);width:0;transition:width .2s}
+.nav{display:flex;gap:10px}.nav .btn{flex:1}
+</style>
+</head>
+<body>
+<header class="site"><div class="wrap"><a class="marque" href="../"><img src="../assets/logo.jpg" alt="Logo Smart English Learning Center"><div><b>Smart English Learning Center</b><span>by Coach Olivier</span></div></a></div></header>
+<main class="dv" id="app"><p class="charge">Chargement de ton test…</p></main>
+<p class="pied">Smart English Learning Center · by Coach Olivier</p>
+
+<script>
+var API="../api/test-fin.php";
+var T=new URLSearchParams(location.search).get("t")||"";
+var app=document.getElementById("app"),D=null,step=0,KEY="selc-test-"+T;
+var S={grammar:{},vocabulary:{},writing:""};
+var AUD=[],SEC=[];
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function load(){try{var x=JSON.parse(localStorage.getItem(KEY)||"null");if(x)S=x}catch(e){}}
+function msg(t,h){app.innerHTML='<div class="carte"><h1>'+esc(t)+'</h1><p>'+h+'</p></div>'}
+
+fetch(API+"?t="+encodeURIComponent(T)).then(function(r){return r.json()}).then(function(d){
+ if(!d.ok){msg("Lien non valable","Utilise le lien envoyé par Coach Olivier.");return}
+ if(d.state==="submitted"){msg("Test déjà envoyé ✅","Merci "+esc(d.name)+" ! Ton test "+esc(d.level)+" est bien reçu. Coach Olivier le corrige et tu recevras ton résultat."+(d.published?' <a href="../resultat/?t='+encodeURIComponent(T)+'">Voir mon résultat</a>':''));return}
+ D=d;load();ecran();
+}).catch(function(){msg("Pas de connexion","Vérifie ta connexion internet puis recharge la page.")});
+
+var NOMS=["Accueil","Grammar","Vocabulary","Writing","Speaking","Envoi"];
+function entete(){var h='<div class="etapes">';for(var i=1;i<NOMS.length;i++)h+='<span class="'+(i<step?'fait':i===step?'on':'')+'"></span>';return h+'</div>'}
+function ecran(){window.scrollTo(0,0);[accueil,qcm.bind(null,"grammar"),qcm.bind(null,"vocabulary"),ecrit,oral,envoi][step]()}
+function aller(n){step=n;ecran()}
+
+function accueil(){
+ app.innerHTML='<div class="carte rouge"><span class="etiquette">'+esc(D.level)+' · '+esc(D.subtitle)+'</span><h1>Bonjour '+esc(D.name)+' !</h1><p>Voici ton <b>'+esc(D.title)+'</b>. Prends ton temps, dans un endroit calme.</p>'+
+ '<ol class="points"><li><b>Grammar</b> : '+D.grammar.length+' questions</li><li><b>Vocabulary</b> : '+D.vocabulary.length+' questions</li><li><b>Writing</b> : 1 sujet obligatoire</li><li><b>Speaking</b> : '+D.speaking.questions.length+' questions, tu t\'enregistres sur la page</li></ol>'+
+ '<p class="muted">Durée conseillée : 1 heure. Tes réponses sont gardées sur ton téléphone si tu fermes la page (sauf les enregistrements). Réussite : 65/100.</p>'+
+ '<button class="btn btn-rouge envoi" id="go">Commencer le test</button></div>';
+ document.getElementById("go").onclick=function(){aller(1)};
+}
+
+function qcm(part){
+ var L=D[part],titre=part==="grammar"?"Part 1 · Grammar":"Part 2 · Vocabulary";
+ var h=entete()+'<div class="carte"><span class="etiquette">'+titre+'</span><p class="muted">Choose the correct answer. / Choisis la bonne réponse.</p><div class="qcm">';
+ L.forEach(function(q,i){h+='<fieldset><legend><span class="q-num">'+(i+1)+'.</span>'+esc(q.q)+'</legend>'+q.o.map(function(o){return'<label><input type="radio" name="'+part+i+'" value="'+esc(o)+'"'+(S[part][i]===o?' checked':'')+'> '+esc(o)+'</label>'}).join("")+'</fieldset>'});
+ h+='</div><p class="erreur" id="err"></p><div class="nav"><button class="btn btn-blanc" id="prec" style="border:2px solid var(--bleu)">← Retour</button><button class="btn btn-rouge" id="suiv">Suivant →</button></div></div>';
+ app.innerHTML=h;
+ app.querySelectorAll('input[type=radio]').forEach(function(r){r.onchange=function(){S[part][+r.name.replace(part,"")]=r.value;save()}});
+ document.getElementById("prec").onclick=function(){aller(step-1)};
+ document.getElementById("suiv").onclick=function(){
+  for(var i=0;i<L.length;i++)if(S[part][i]==null){document.getElementById("err").textContent="Réponds à la question "+(i+1)+".";var f=app.querySelectorAll("fieldset")[i];f&&f.scrollIntoView({behavior:"smooth",block:"center"});return}
+  aller(step+1)};
+}
+
+function mots(t){return t.trim().split(/\s+/).filter(Boolean).length}
+function ecrit(){
+ var W=D.writing;
+ app.innerHTML=entete()+'<div class="carte"><span class="etiquette">Part 3 · Writing</span><h2>'+esc(W.title)+'</h2><p class="consigne">'+esc(W.intro)+'</p><p><b>Dans ton message, parle de :</b></p><ol class="points">'+W.points.map(function(p){return'<li>'+esc(p)+'</li>'}).join("")+'</ol><p class="consigne">'+esc(W.outro)+' Écris <b>'+W.words[0]+' à '+W.words[1]+' mots</b>.</p>'+
+ '<textarea id="w" placeholder="Write in English…">'+esc(S.writing)+'</textarea><p class="compte" id="cpt"></p><p class="muted">Grille : '+W.criteria.map(function(c){return esc(c[0])+' /'+c[1]}).join(" · ")+'</p><p class="erreur" id="err"></p><div class="nav"><button class="btn btn-blanc" id="prec" style="border:2px solid var(--bleu)">← Retour</button><button class="btn btn-rouge" id="suiv">Suivant →</button></div></div>';
+ var w=document.getElementById("w"),c=function(){var n=mots(w.value);document.getElementById("cpt").textContent=n+" mot"+(n>1?"s":"")+" (demandé : "+W.words[0]+" à "+W.words[1]+")";S.writing=w.value;save()};w.oninput=c;c();
+ document.getElementById("prec").onclick=function(){aller(step-1)};
+ document.getElementById("suiv").onclick=function(){if(mots(w.value)<Math.round(W.words[0]*0.6)){document.getElementById("err").textContent="Ton texte est trop court. Écris au moins "+W.words[0]+" mots.";return}aller(step+1)};
+}
+
+var rec=null,flux=null,parts=[],t0=0,tic=null,cur=-1,MAX=120,MIN=10;
+function fmt(s){return Math.floor(s/60)+":"+("0"+Math.floor(s%60)).slice(-2)}
+function oral(){
+ var Q=D.speaking.questions,h=entete()+'<div class="carte"><span class="etiquette">Part 4 · Speaking</span><p class="consigne">'+esc(D.speaking.intro)+'</p>';
+ Q.forEach(function(q,i){h+='<div class="rec-q"><b><span class="q-num">'+(i+1)+'.</span>'+esc(q[0])+'</b><span class="fr">'+esc(q[1])+'</span><div class="micro"><div class="chrono" id="ch'+i+'">'+(AUD[i]?'✅ '+fmt(SEC[i]):'0:00')+'</div><button class="btn btn-rouge" id="r'+i+'">'+(AUD[i]?'🎙️ Recommencer':'🎙️ Enregistrer ma réponse')+'</button><button class="btn btn-bleu" id="s'+i+'" hidden>■ Arrêter</button><audio id="a'+i+'" controls'+(AUD[i]?'':' hidden')+'></audio></div></div>'});
+ h+='<p class="erreur" id="err"></p><div class="nav"><button class="btn btn-blanc" id="prec" style="border:2px solid var(--bleu)">← Retour</button><button class="btn btn-rouge" id="suiv">Suivant →</button></div></div>';
+ app.innerHTML=h;
+ Q.forEach(function(q,i){if(AUD[i])document.getElementById("a"+i).src=URL.createObjectURL(AUD[i]);document.getElementById("r"+i).onclick=function(){demarrer(i)};document.getElementById("s"+i).onclick=arreter});
+ document.getElementById("prec").onclick=function(){arreter();aller(step-1)};
+ document.getElementById("suiv").onclick=function(){arreter();for(var i=0;i<Q.length;i++)if(!AUD[i]){document.getElementById("err").textContent="Enregistre ta réponse à la question "+(i+1)+".";return}aller(step+1)};
+}
+function demarrer(i){
+ var err=document.getElementById("err");err.textContent="";
+ if(rec&&rec.state!=="inactive"){err.textContent="Arrête d'abord l'enregistrement en cours.";return}
+ if(!navigator.mediaDevices||!window.MediaRecorder){err.textContent="Ton navigateur ne permet pas d'enregistrer. Ouvre ce lien avec Chrome (Android) ou Safari (iPhone).";return}
+ navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
+  flux=s;parts=[];cur=i;
+  var type=["audio/webm;codecs=opus","audio/mp4","audio/webm","audio/ogg"].filter(function(t){return MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t)})[0];
+  rec=type?new MediaRecorder(s,{mimeType:type,audioBitsPerSecond:48000}):new MediaRecorder(s);
+  rec.ondataavailable=function(e){if(e.data&&e.data.size)parts.push(e.data)};
+  rec.onstop=function(){flux.getTracks().forEach(function(t){t.stop()});var sec=(Date.now()-t0)/1000,b=new Blob(parts,{type:rec.mimeType||"audio/webm"});
+   var ch=document.getElementById("ch"+cur),a=document.getElementById("a"+cur);
+   if(sec<MIN){if(ch)ch.textContent="0:00";document.getElementById("err").textContent="Réponse trop courte ("+Math.round(sec)+" s). Recommence en parlant un peu plus.";}
+   else{AUD[cur]=b;SEC[cur]=sec;if(a){a.src=URL.createObjectURL(b);a.hidden=false}if(ch)ch.textContent="✅ "+fmt(sec)}
+   var r=document.getElementById("r"+cur),st=document.getElementById("s"+cur);if(r){r.hidden=false;r.textContent=AUD[cur]?"🎙️ Recommencer":"🎙️ Enregistrer ma réponse"}if(st)st.hidden=true;if(ch)ch.classList.remove("on")};
+  rec.start(1000);t0=Date.now();
+  var ch=document.getElementById("ch"+i);ch.classList.add("on");document.getElementById("r"+i).hidden=true;document.getElementById("s"+i).hidden=false;document.getElementById("a"+i).hidden=true;
+  tic=setInterval(function(){var s=(Date.now()-t0)/1000;ch.textContent=fmt(s)+" / 2:00";if(s>=MAX)arreter()},250);
+ }).catch(function(){err.textContent="Le micro est bloqué. Autorise le micro pour ce site dans ton navigateur, puis réessaie."});
+}
+function arreter(){if(rec&&rec.state!=="inactive"){clearInterval(tic);rec.stop()}}
+
+function envoi(){
+ app.innerHTML=entete()+'<div class="carte rouge"><span class="etiquette">Dernière étape</span><h2>Prêt à envoyer ?</h2><p>✅ Grammar : '+D.grammar.length+' réponses<br>✅ Vocabulary : '+D.vocabulary.length+' réponses<br>✅ Writing : '+mots(S.writing)+' mots<br>✅ Speaking : '+AUD.filter(Boolean).length+' enregistrements</p><p class="muted">Une fois envoyé, tu ne pourras plus modifier ton test.</p><div class="barre-env" id="bar" hidden><div></div></div><p class="erreur" id="err"></p><div class="nav"><button class="btn btn-blanc" id="prec" style="border:2px solid var(--bleu)">← Retour</button><button class="btn btn-rouge" id="env">Envoyer mon test</button></div></div>';
+ document.getElementById("prec").onclick=function(){aller(step-1)};
+ document.getElementById("env").onclick=function(){
+  var b=this;b.disabled=true;b.textContent="Envoi en cours… ne ferme pas la page";document.getElementById("bar").hidden=false;
+  var fd=new FormData();fd.append("t",T);
+  fd.append("answers",JSON.stringify({grammar:D.grammar.map(function(q,i){return S.grammar[i]}),vocabulary:D.vocabulary.map(function(q,i){return S.vocabulary[i]})}));
+  fd.append("writing",S.writing);
+  AUD.forEach(function(a,i){fd.append("audio"+i,a,"q"+(i+1)+"."+((a.type||"").indexOf("mp4")>-1?"m4a":"webm"));fd.append("sec"+i,Math.round(SEC[i]))});
+  var x=new XMLHttpRequest();x.open("POST",API);
+  x.upload.onprogress=function(e){if(e.lengthComputable)document.querySelector("#bar div").style.width=Math.round(e.loaded/e.total*100)+"%"};
+  x.onload=function(){var r={};try{r=JSON.parse(x.responseText)}catch(e){}
+   if(x.status===200&&r.ok){try{localStorage.removeItem(KEY)}catch(e){}app.innerHTML='<div class="carte"><span class="etiquette">Envoyé</span><h1>Bravo '+esc(D.name)+' ! 🎉</h1><p>Ton test '+esc(D.level)+' est bien envoyé. Coach Olivier le corrige personnellement et tu recevras ton résultat par WhatsApp ou par e-mail.</p></div>';window.scrollTo(0,0)}
+   else{document.getElementById("err").textContent=r.err||"L'envoi n'a pas marché. Vérifie ta connexion et réessaie.";b.disabled=false;b.textContent="Envoyer mon test"}};
+  x.onerror=function(){document.getElementById("err").textContent="Pas de connexion. Vérifie ta connexion internet et réessaie.";b.disabled=false;b.textContent="Envoyer mon test"};
+  x.send(fd);
+ };
+}
+</script>
+</body>
+</html>
