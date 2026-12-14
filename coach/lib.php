@@ -125,7 +125,7 @@ function devoirs_call(array $body): array {
 // ---------- Tests de fin de niveau ----------
 function test_levels(): array {
   $out = [];
-  foreach (glob(__DIR__ . '/tests/*.php') as $f) { $d = require $f; $out[strtolower($d['level'])] = $d; }
+  foreach (glob(__DIR__ . '/tests/*.php') as $f) { $d = require $f; $out[basename($f, '.php')] = $d; }
   ksort($out); return $out;
 }
 function test_def(string $level): ?array {
