@@ -3,6 +3,24 @@
 require __DIR__ . '/lib.php';
 $t = require_admin();
 $pdo = db();
+if (isset($_GET['audio'])) {
+  $q = $pdo->prepare('SELECT audio_file FROM inscriptions WHERE id=?'); $q->execute([(int)$_GET['audio']]);
+  $file = $q->fetchColumn(); $path = $file ? data_dir() . '/enregistrements/' . basename($file) : '';
+  if (!$path || !is_file($path)) { http_response_code(404); exit; }
+  $types = ['m4a' => 'audio/mp4', 'ogg' => 'audio/ogg', 'mp3' => 'audio/mpeg', 'wav' => 'audio/wav', 'webm' => 'audio/webm'];
+  $size = filesize($path); $start = 0; $end = $size - 1;
+  header('Content-Type: ' . ($types[pathinfo($path, PATHINFO_EXTENSION)] ?? 'application/octet-stream'));
+  header('Accept-Ranges: bytes'); header('Cache-Control: private, max-age=3600'); header('X-Robots-Tag: noindex');
+  if (preg_match('/bytes=(\d*)-(\d*)/', $_SERVER['HTTP_RANGE'] ?? '', $m)) {
+    if ($m[1] !== '') { $start = (int)$m[1]; if ($m[2] !== '') $end = min($end, (int)$m[2]); } elseif ($m[2] !== '') { $start = max(0, $size - (int)$m[2]); }
+    if ($start > $end) { http_response_code(416); header("Content-Range: bytes */$size"); exit; }
+    http_response_code(206); header("Content-Range: bytes $start-$end/$size");
+  }
+  header('Content-Length: ' . ($end - $start + 1));
+  $fh = fopen($path, 'rb'); fseek($fh, $start); $left = $end - $start + 1;
+  while ($left > 0 && !feof($fh)) { $chunk = fread($fh, min(65536, $left)); echo $chunk; $left -= strlen($chunk); }
+  exit;
+}
 $tab = (string)($_GET['tab'] ?? 'bord');
 $msg = '';
 $u = fn(array $q = []) => '?' . http_build_query(array_merge(['t' => $t], $q));
@@ -25,6 +43,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ((int)($_POST['id'] ?? 0)) { $vals[] = (int)$_POST['id']; $pdo->prepare('UPDATE groups SET name=?,coach_id=?,days=?,start_time=?,end_time=?,starts_on=?,active=? WHERE id=?')->execute($vals); }
     else $pdo->prepare('INSERT INTO groups(name,coach_id,days,start_time,end_time,starts_on,active) VALUES(?,?,?,?,?,?,?)')->execute($vals);
     $msg = 'Groupe enregistré.'; $tab = 'groupes';
+  } elseif ($a === 'insc_valider') {
+    $ins = $pdo->prepare('SELECT * FROM inscriptions WHERE id=?'); $ins->execute([(int)$_POST['id']]); $ins = $ins->fetch();
+    $lvl = in_array($_POST['final_level'] ?? '', ['A0', 'A1', 'A2', 'B1', 'B2', 'C1'], true) ? $_POST['final_level'] : '';
+    if ($ins && $lvl) {
+      $gid = (int)($_POST['group_id'] ?? 0) ?: null;
+      if ($ins['student_id']) {
+        $pdo->prepare('UPDATE students SET name=?, whatsapp=?, email=?, level=?, group_id=?, active=1 WHERE id=?')->execute([$ins['name'], '+' . $ins['whatsapp'], $ins['email'], $lvl, $gid, $ins['student_id']]);
+        $sid = (int)$ins['student_id'];
+      } else {
+        $pdo->prepare('INSERT INTO students(name, whatsapp, email, level, group_id, inscription_id) VALUES(?,?,?,?,?,?)')->execute([$ins['name'], '+' . $ins['whatsapp'], $ins['email'], $lvl, $gid, $ins['id']]);
+        $sid = (int)$pdo->lastInsertId();
+      }
+      $pdo->prepare("UPDATE inscriptions SET status='validé', final_level=?, student_id=?, note=?, updated_at=? WHERE id=?")->execute([$lvl, $sid, $s('note', 500), date('c'), $ins['id']]);
+      $msg = $ins['name'] . ' validé(e) en ' . $lvl . ($gid ? ' et placé(e) dans ' . ($pdo->query('SELECT name FROM groups WHERE id=' . $gid)->fetchColumn() ?: 'le groupe') : ' (sans groupe pour l\'instant)') . '.';
+    } else $msg = 'Choisis le niveau final.';
+    $tab = 'inscriptions';
+  } elseif ($a === 'insc_archiver') {
+    $pdo->prepare("UPDATE inscriptions SET status=CASE status WHEN 'archivé' THEN 'nouveau' ELSE 'archivé' END, updated_at=? WHERE id=?")->execute([date('c'), (int)$_POST['id']]);
+    $tab = 'inscriptions';
   } elseif ($a === 'student_add' && $s('name') !== '') {
     $pdo->prepare('INSERT INTO students(name,whatsapp,group_id) VALUES(?,?,?)')->execute([$s('name'), $s('whatsapp', 30), (int)$_POST['group_id'] ?: null]);
     $msg = 'Étudiant ajouté.'; $tab = 'etudiants';
@@ -42,7 +79,8 @@ $groupName = []; foreach ($groups as $g) $groupName[$g['id']] = $g['name'];
 page_head('Administration');
 echo '<h1>Tableau de bord des cours</h1>';
 echo '<nav class="tabs">';
-foreach (['bord' => 'Tableau de bord', 'rapports' => 'Rapports', 'groupes' => 'Groupes', 'etudiants' => 'Étudiants', 'coachs' => 'Coachs'] as $k => $l)
+$nNew = (int)$pdo->query("SELECT COUNT(*) FROM inscriptions WHERE status='nouveau'")->fetchColumn();
+foreach (['bord' => 'Tableau de bord', 'inscriptions' => 'Inscriptions' . ($nNew ? " ($nNew)" : ''), 'rapports' => 'Rapports', 'groupes' => 'Groupes', 'etudiants' => 'Étudiants', 'coachs' => 'Coachs'] as $k => $l)
   echo '<a class="' . ($tab === $k ? 'on' : '') . '" href="' . h($u(['tab' => $k])) . '">' . $l . '</a>';
 echo '</nav>';
 if ($msg) echo '<div class="flash">' . h($msg) . '</div>';
@@ -102,8 +140,33 @@ if ($tab === 'bord') {
   echo '<p class="muted">Retard : début plus de ' . SELC_LATE_MIN . ' min après l\'heure prévue. Courte : moins de ' . SELC_SHORT_MIN . ' min. Un rapport est « manquant » ' . SELC_REPORT_DELAY_H . ' h après la fin prévue.</p>';
   if ($missingList) { echo '<p><b>Rapports manquants :</b> '; echo implode(' · ', array_map(fn($m) => h($m[1]['name'] . ' (' . fr_date($m[0]) . ')'), $missingList)); echo '</p>'; }
   echo '</div>';
-  echo '<div class="card"><h2>Présence des étudiants · depuis le début</h2><div class="scroll"><table><tr><th>Étudiant</th><th>Groupe</th><th>Présent</th><th>Taux</th><th>Absences de suite</th></tr>' . ($stHtml ?: '<tr><td colspan="5" class="muted">Aucun étudiant.</td></tr>') . '</table></div>';
+  echo '<div class="card"><h2>Présence des étudiants · depuis le début</h2><div class="scroll"><table><tr><th>Étudiant</th><th>Groupe</th><th>Présent</th><th>Taux</th><th>Absences de suite</th></tr>' . ($stHtml ?: '<tr><td colspan="6" class="muted">Aucun étudiant.</td></tr>') . '</table></div>';
   echo '<p class="muted">Vert : 80 % et plus · Orange : 50 à 79 % · Rouge : moins de 50 %. À risque : 2 absences de suite ou moins de 50 %.</p></div>';
+}
+
+// ---------- Inscriptions ----------
+if ($tab === 'inscriptions') {
+  $show = ($_GET['voir'] ?? '') === 'tout';
+  $rows = $pdo->query("SELECT * FROM inscriptions " . ($show ? '' : "WHERE status='nouveau' ") . "ORDER BY CASE status WHEN 'nouveau' THEN 0 WHEN 'validé' THEN 1 ELSE 2 END, created_at DESC LIMIT 200")->fetchAll();
+  echo '<p>' . ($show ? '<a class="btn petit clair" href="' . h($u(['tab' => 'inscriptions'])) . '">Voir seulement les nouvelles</a>' : '<a class="btn petit clair" href="' . h($u(['tab' => 'inscriptions', 'voir' => 'tout'])) . '">Voir aussi les validées et archivées</a>') . '</p>';
+  if (!$rows) echo '<div class="card"><p class="muted">Aucune nouvelle inscription. Le lien à partager : <code>https://smartenglishlearningcenter.com/test-de-niveau/</code></p></div>';
+  foreach ($rows as $r) {
+    $pillc = $r['status'] === 'nouveau' ? 'r' : ($r['status'] === 'validé' ? 'v' : 'g');
+    echo '<div class="card"><h2 style="margin-top:0">' . h($r['name']) . ' <span class="pill ' . $pillc . '">' . h(ucfirst($r['status'])) . '</span></h2>';
+    echo '<p style="margin:0 0 8px">📱 <a href="https://wa.me/' . h($r['whatsapp']) . '" target="_blank" rel="noopener">+' . h($r['whatsapp']) . '</a> · ✉️ ' . h($r['email']) . ' · 📍 ' . h($r['city'] . ', ' . $r['country']) . '<br>Formule : <b>' . h($r['offer']) . '</b> · Inscrit le ' . h(date('d/m/Y H:i', strtotime($r['created_at']))) . '</p>';
+    echo '<p style="margin:0 0 8px">Questionnaire : <b>' . ($r['score'] === null ? 'non fait' : (int)$r['score'] . ' / 30') . '</b> · Niveau suggéré : <b>' . h($r['suggested_level']) . '</b>' . ($r['final_level'] ? ' · Niveau final : <b class="ok">' . h($r['final_level']) . '</b>' : '') . '</p>';
+    if ($r['audio_file']) echo '<p style="margin:0 0 8px">🎙️ Enregistrement oral' . ($r['audio_seconds'] ? ' (' . floor($r['audio_seconds'] / 60) . ' min ' . ($r['audio_seconds'] % 60) . ' s)' : '') . ' :</p><audio controls preload="none" style="width:100%" src="' . h($u(['audio' => $r['id']])) . '"></audio>';
+    else echo '<p class="muted">Pas d\'enregistrement oral.</p>';
+    echo '<form method="post" action="' . h($u(['tab' => 'inscriptions'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="insc_valider"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><div class="row">';
+    echo '<div><label>Niveau final *</label><select name="final_level" required><option value="">—</option>';
+    foreach (['A0', 'A1', 'A2', 'B1', 'B2', 'C1'] as $l) echo '<option' . ($r['final_level'] === $l ? ' selected' : '') . '>' . $l . '</option>';
+    echo '</select></div><div><label>Groupe</label><select name="group_id"><option value="">— plus tard —</option>';
+    $cur = $r['student_id'] ? (int)$pdo->query('SELECT group_id FROM students WHERE id=' . (int)$r['student_id'])->fetchColumn() : 0;
+    foreach ($groups as $g) if ($g['active']) echo '<option value="' . (int)$g['id'] . '"' . ($cur === (int)$g['id'] ? ' selected' : '') . '>' . h($g['name']) . '</option>';
+    echo '</select></div></div><label>Note (privée)</label><input type="text" name="note" maxlength="500" value="' . h($r['note']) . '" placeholder="Ex. bonne aisance, grammaire fragile">';
+    echo '<p><button class="btn rouge" type="submit">' . ($r['status'] === 'validé' ? 'Mettre à jour' : 'Valider') . '</button></p></form>';
+    echo '<form method="post" action="' . h($u(['tab' => 'inscriptions'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="insc_archiver"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><button class="btn petit clair" type="submit">' . ($r['status'] === 'archivé' ? 'Remettre en nouveau' : 'Archiver (doublon, pas sérieux…)') . '</button></form></div>';
+  }
 }
 
 // ---------- Rapports ----------
@@ -145,11 +208,11 @@ if ($tab === 'etudiants') {
   $opts = function ($sel) use ($groups) { $o = '<option value="">—</option>'; foreach ($groups as $g) $o .= '<option value="' . (int)$g['id'] . '"' . ((int)$sel === (int)$g['id'] ? ' selected' : '') . '>' . h($g['name']) . '</option>'; return $o; };
   echo '<div class="card"><h2>Ajouter un étudiant</h2><form method="post" action="' . h($u(['tab' => 'etudiants'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="student_add"><div class="row"><div><label for="sn">Nom complet</label><input type="text" id="sn" name="name" required></div><div><label for="sw">WhatsApp</label><input type="text" id="sw" name="whatsapp" placeholder="+225…"></div><div><label for="sg">Groupe</label><select id="sg" name="group_id">' . $opts(null) . '</select></div></div><p><button class="btn" type="submit">Ajouter</button></p></form></div>';
   $sts = $pdo->query('SELECT * FROM students ORDER BY active DESC, name')->fetchAll();
-  echo '<div class="card"><h2>Étudiants</h2><div class="scroll"><table><tr><th>Nom</th><th>WhatsApp</th><th>Groupe</th><th>Actif</th><th></th></tr>';
-  if (!$sts) echo '<tr><td colspan="5" class="muted">Aucun étudiant.</td></tr>';
+  echo '<div class="card"><h2>Étudiants</h2><div class="scroll"><table><tr><th>Nom</th><th>WhatsApp</th><th>Niveau</th><th>Groupe</th><th>Actif</th><th></th></tr>';
+  if (!$sts) echo '<tr><td colspan="6" class="muted">Aucun étudiant.</td></tr>';
   foreach ($sts as $st) {
     $f = 'f' . (int)$st['id'];
-    echo '<tr><td><input form="' . $f . '" type="text" name="name" value="' . h($st['name']) . '"></td><td><input form="' . $f . '" type="text" name="whatsapp" value="' . h($st['whatsapp']) . '"></td><td><select form="' . $f . '" name="group_id">' . $opts($st['group_id']) . '</select></td><td><input form="' . $f . '" type="checkbox" name="active" value="1"' . ($st['active'] ? ' checked' : '') . ' aria-label="Actif"></td><td><form id="' . $f . '" method="post" action="' . h($u(['tab' => 'etudiants'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="student_save"><input type="hidden" name="id" value="' . (int)$st['id'] . '"><button class="btn petit" type="submit">Enregistrer</button></form></td></tr>';
+    echo '<tr><td><input form="' . $f . '" type="text" name="name" value="' . h($st['name']) . '"></td><td><input form="' . $f . '" type="text" name="whatsapp" value="' . h($st['whatsapp']) . '"></td><td>' . h($st['level'] ?? '') . '</td><td><select form="' . $f . '" name="group_id">' . $opts($st['group_id']) . '</select></td><td><input form="' . $f . '" type="checkbox" name="active" value="1"' . ($st['active'] ? ' checked' : '') . ' aria-label="Actif"></td><td><form id="' . $f . '" method="post" action="' . h($u(['tab' => 'etudiants'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="student_save"><input type="hidden" name="id" value="' . (int)$st['id'] . '"><button class="btn petit" type="submit">Enregistrer</button></form></td></tr>';
   }
   echo '</table></div></div>';
 }

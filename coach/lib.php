@@ -30,7 +30,11 @@ CREATE TABLE IF NOT EXISTS students (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL REFERENCES groups(id), coach_id INTEGER REFERENCES coaches(id), date TEXT NOT NULL, start_time TEXT, end_time TEXT, lesson TEXT, comment TEXT, cancelled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, UNIQUE(group_id, date));
 CREATE TABLE IF NOT EXISTS attendance (session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, student_id INTEGER NOT NULL REFERENCES students(id), present INTEGER NOT NULL, PRIMARY KEY(session_id, student_id));
 CREATE TABLE IF NOT EXISTS alerts_sent (k TEXT PRIMARY KEY, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS inscriptions (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, name TEXT NOT NULL, whatsapp TEXT NOT NULL UNIQUE, email TEXT, country TEXT, city TEXT, offer TEXT, consent_wa INTEGER NOT NULL DEFAULT 0, score INTEGER, suggested_level TEXT, audio_file TEXT, audio_seconds INTEGER, status TEXT NOT NULL DEFAULT 'nouveau', final_level TEXT, student_id INTEGER, note TEXT);
 SQL);
+  $cols = array_column($pdo->query('PRAGMA table_info(students)')->fetchAll(), 'name');
+  foreach (['email' => 'TEXT', 'level' => 'TEXT', 'inscription_id' => 'INTEGER'] as $c => $t)
+    if (!in_array($c, $cols, true)) $pdo->exec("ALTER TABLE students ADD COLUMN $c $t");
   return $pdo;
 }
 
