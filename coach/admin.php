@@ -59,6 +59,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $msg = $ins['name'] . ' validé(e) en ' . $lvl . ($gid ? ' et placé(e) dans ' . ($pdo->query('SELECT name FROM groups WHERE id=' . $gid)->fetchColumn() ?: 'le groupe') : ' (sans groupe pour l\'instant)') . '.';
     } else $msg = 'Choisis le niveau final.';
     $tab = 'inscriptions';
+  } elseif ($a === 'devoirs_secret' && preg_match('/^[a-f0-9]{48}$/', (string)($_POST['secret'] ?? ''))) {
+    set_setting('devoirs_secret', (string)$_POST['secret']); $msg = 'Clé de liaison des devoirs enregistrée.'; $tab = 'inscriptions';
+  } elseif ($a === 'insc_devoirs') {
+    $ins = $pdo->prepare('SELECT * FROM inscriptions WHERE id=?'); $ins->execute([(int)$_POST['id']]); $ins = $ins->fetch();
+    $start = (string)($_POST['start'] ?? '');
+    if ($ins && $ins['final_level'] && preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) && $ins['email']) {
+      $lvl = $ins['final_level'] === 'A0' ? 'A1' : $ins['final_level'];
+      $r = devoirs_call(['a' => 'enroll', 'name' => $ins['name'], 'email' => $ins['email'], 'whatsapp' => $ins['whatsapp'], 'country' => $ins['country'], 'level' => $lvl, 'start' => $start]);
+      if (!empty($r['ok'])) { $pdo->prepare('UPDATE inscriptions SET devoirs_token=?, devoirs_start=?, devoirs_error=NULL, updated_at=? WHERE id=?')->execute([$r['token'], $start, date('c'), $ins['id']]); $msg = $ins['name'] . ' est inscrit(e) aux devoirs WhatsApp (' . $lvl . ', début le ' . date('d/m/Y', strtotime($start)) . ').'; }
+      else { $pdo->prepare('UPDATE inscriptions SET devoirs_error=? WHERE id=?')->execute([mb_substr((string)($r['err'] ?? 'erreur'), 0, 300), $ins['id']]); $msg = 'Inscription aux devoirs impossible : ' . ($r['err'] ?? 'erreur'); }
+    } else $msg = 'Valide d\'abord le niveau final, puis choisis la date de début (il faut aussi un e-mail).';
+    $tab = 'inscriptions';
   } elseif ($a === 'insc_archiver') {
     $pdo->prepare("UPDATE inscriptions SET status=CASE status WHEN 'archivé' THEN 'nouveau' ELSE 'archivé' END, updated_at=? WHERE id=?")->execute([date('c'), (int)$_POST['id']]);
     $tab = 'inscriptions';
@@ -149,6 +161,7 @@ if ($tab === 'inscriptions') {
   $show = ($_GET['voir'] ?? '') === 'tout';
   $rows = $pdo->query("SELECT * FROM inscriptions " . ($show ? '' : "WHERE status='nouveau' ") . "ORDER BY CASE status WHEN 'nouveau' THEN 0 WHEN 'validé' THEN 1 ELSE 2 END, created_at DESC LIMIT 200")->fetchAll();
   echo '<p>' . ($show ? '<a class="btn petit clair" href="' . h($u(['tab' => 'inscriptions'])) . '">Voir seulement les nouvelles</a>' : '<a class="btn petit clair" href="' . h($u(['tab' => 'inscriptions', 'voir' => 'tout'])) . '">Voir aussi les validées et archivées</a>') . '</p>';
+  if (!setting('devoirs_secret')) echo '<div class="card"><form method="post" action="' . h($u(['tab' => 'inscriptions'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="devoirs_secret"><label>Clé de liaison des devoirs (installation)</label><input type="text" name="secret" autocomplete="off"><p><button class="btn petit" type="submit">Enregistrer</button></p></form></div>';
   if (!$rows) echo '<div class="card"><p class="muted">Aucune nouvelle inscription. Le lien à partager : <code>https://smartenglishlearningcenter.com/test-de-niveau/</code></p></div>';
   foreach ($rows as $r) {
     $pillc = $r['status'] === 'nouveau' ? 'r' : ($r['status'] === 'validé' ? 'v' : 'g');
@@ -165,6 +178,17 @@ if ($tab === 'inscriptions') {
     foreach ($groups as $g) if ($g['active']) echo '<option value="' . (int)$g['id'] . '"' . ($cur === (int)$g['id'] ? ' selected' : '') . '>' . h($g['name']) . '</option>';
     echo '</select></div></div><label>Note (privée)</label><input type="text" name="note" maxlength="500" value="' . h($r['note']) . '" placeholder="Ex. bonne aisance, grammaire fragile">';
     echo '<p><button class="btn rouge" type="submit">' . ($r['status'] === 'validé' ? 'Mettre à jour' : 'Valider') . '</button></p></form>';
+    if ($r['status'] === 'validé') {
+      echo '<div style="background:var(--gris);padding:12px;margin:8px 0"><b>📲 Devoirs par WhatsApp</b>';
+      if ($r['devoirs_token']) {
+        $ex = 'https://smartenglishlearningcenter.com/exercices/?t=' . $r['devoirs_token'];
+        $wa = 'https://wa.me/' . $r['whatsapp'] . '?text=' . rawurlencode('Bonjour ' . explode(' ', trim($r['name']))[0] . ' ! Bienvenue chez SELC 🎉 Voici ton lien personnel pour tes exercices (garde-le, ne le partage pas) : ' . $ex . ' — Smart English Learning Center · by Coach Olivier');
+        echo '<p style="margin:6px 0" class="ok">✅ Inscrit(e) — début le ' . h(date('d/m/Y', strtotime($r['devoirs_start']))) . '. Les messages partiront automatiquement lun · mer · ven à 6h30.</p><p style="margin:6px 0">Lien exercices : <code>' . h($ex) . '</code><br><a href="' . h($wa) . '" target="_blank" rel="noopener">Envoyer le lien sur WhatsApp</a></p>';
+      }
+      if ($r['devoirs_error']) echo '<p class="ko" style="margin:6px 0">' . h($r['devoirs_error']) . '</p>';
+      $def = $r['devoirs_start'] ?: date('Y-m-d', strtotime('next monday'));
+      echo '<form method="post" action="' . h($u(['tab' => 'inscriptions'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="insc_devoirs"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><div class="row"><div><label>Premier jour de devoirs</label><input type="date" name="start" value="' . h($def) . '"></div></div><p><button class="btn" type="submit">' . ($r['devoirs_token'] ? 'Mettre à jour les devoirs' : 'Inscrire aux devoirs WhatsApp') . '</button></p></form></div>';
+    }
     echo '<form method="post" action="' . h($u(['tab' => 'inscriptions'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="insc_archiver"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><button class="btn petit clair" type="submit">' . ($r['status'] === 'archivé' ? 'Remettre en nouveau' : 'Archiver (doublon, pas sérieux…)') . '</button></form></div>';
   }
 }

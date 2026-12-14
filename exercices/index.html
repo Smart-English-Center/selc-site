@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Mes exercices | Smart English Learning Center</title>
+<link rel="icon" href="../assets/logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/devoirs.css">
+</head>
+<body>
+<header class="site"><div class="wrap"><a class="marque" href="../"><img src="../assets/logo.jpg" alt="Logo Smart English Learning Center"><div><b>Smart English Learning Center</b><span>by Coach Olivier</span></div></a></div></header>
+
+<main class="dv" id="app"><p class="charge">Chargement de tes exercices…</p></main>
+<p class="pied">Smart English Learning Center · by Coach Olivier</p>
+
+<script>
+var API="https://fiwliekmvdaszdqoczyj.supabase.co/functions/v1/devoirs";
+var T=new URLSearchParams(location.search).get("t")||"";
+var $=function(id){return document.getElementById(id)};
+var app=$("app"),EX=null,blob=null,duree=0;
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function frDate(d){try{return new Intl.DateTimeFormat("fr-FR",{weekday:"long",day:"numeric",month:"long"}).format(new Date(d+"T12:00:00Z"))}catch(e){return d}}
+function prochaine(d){var x=new Date(d+"T12:00:00Z"),j=x.getUTCDay(),add=j===1||j===3?2:j===5?3:1;x.setUTCDate(x.getUTCDate()+add);return frDate(x.toISOString().slice(0,10))}
+function message(titre,texte){app.innerHTML='<div class="carte"><h1>'+esc(titre)+'</h1><p>'+texte+'</p></div>'}
+
+fetch(API+"?a=exercices&t="+encodeURIComponent(T)).then(function(r){return r.json()}).then(function(d){
+ if(!d.ok){message("Lien non valable","Utilise le lien reçu sur WhatsApp. Un souci ? Écris à Coach Olivier : <a href='https://wa.me/2250153231090'>+225 01 53 23 10 90</a>.");return}
+ if(d.state==="not_started"){message("Bientôt !","Bonjour "+esc(d.student)+", ton programme "+esc(d.level)+" commence le <b>"+frDate(d.starts_on)+"</b>. Tu recevras tes premiers exercices ce jour-là sur WhatsApp.");return}
+ if(d.state!=="open"){message("Pas encore d'exercice","Bonjour "+esc(d.student)+", tes prochains exercices arrivent lundi, mercredi ou vendredi matin sur WhatsApp.");return}
+ EX=d;afficher();
+}).catch(function(){message("Pas de connexion","Vérifie ta connexion internet puis recharge la page.")});
+
+function afficher(){
+ var d=EX,h='';
+ h+='<div><span class="etiquette">Séance '+esc(d.session)+' · '+esc(d.level)+'</span><h1>Bonjour '+esc(d.student)+' !</h1><p class="muted">Exercices du '+frDate(d.cycle_date)+(d.lesson?' · '+esc(d.lesson):'')+'. Tu as jusqu\'au <b>'+prochaine(d.cycle_date)+' matin</b>.</p></div>';
+ if(d.submitted_at)h+='<p class="ok">✅ Déjà envoyé le '+new Date(d.submitted_at).toLocaleString("fr-FR",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})+'. Tu peux renvoyer pour corriger : seul le dernier envoi compte.</p>';
+ var n=1;
+ if(d.kind==="listening"&&d.listening){
+  var L=d.listening;
+  h+='<section class="carte rouge"><span class="etiquette">'+(n++)+' · Listening</span><h2>'+esc(L.title)+'</h2><p class="muted">Écoute l\'audio (tu peux l\'écouter plusieurs fois), puis réponds aux questions.</p>';
+  h+='<div class="lecteur"><iframe src="https://drive.google.com/file/d/'+esc(L.drive_id)+'/preview" title="Audio" allow="autoplay" loading="lazy"></iframe><a class="muted" href="https://drive.google.com/file/d/'+esc(L.drive_id)+'/view" target="_blank" rel="noopener">L\'audio ne s\'affiche pas ? Ouvre-le ici</a></div><div class="qcm">';
+  L.questions.forEach(function(q,i){h+='<fieldset><legend>'+(i+1)+'. '+esc(q.q)+'</legend>'+q.o.map(function(o){return'<label><input type="radio" name="q'+i+'" value="'+esc(o)+'"> '+esc(o)+'</label>'}).join("")+'</fieldset>'});
+  h+='</div></section>';
+  h+='<section class="carte"><span class="etiquette bleu">'+(n++)+' · Résumé écrit</span><p class="consigne">'+esc(L.prompt)+'</p><textarea id="texte" placeholder="Write in English…"></textarea><p class="compte" id="compte">0 mot</p></section>';
+ }else if(d.writing){
+  var W=d.writing;
+  h+='<section class="carte rouge"><span class="etiquette">'+(n++)+' · Writing</span><h2>'+esc(W.title)+'</h2><p class="consigne">'+esc([W.description,W.instructions].filter(Boolean).join("\n\n"))+'</p><textarea id="texte" placeholder="Write in English…"></textarea><p class="compte" id="compte">0 mot</p></section>';
+ }
+ if(d.speaking){
+  var S=d.speaking;
+  h+='<section class="carte"><span class="etiquette bleu">'+(n++)+' · Speaking</span><h2>'+esc(S.title)+'</h2><p class="consigne">'+esc([S.description,S.instructions].filter(Boolean).join("\n\n"))+'</p>';
+  if(S.questions&&S.questions.length)h+='<ol class="questions">'+S.questions.map(function(q){return'<li>'+esc(q)+'</li>'}).join("")+'</ol>';
+  h+='<div class="micro"><div class="chrono" id="chrono">0:00</div><button class="btn btn-rouge" type="button" id="rec">🎙️ Commencer l\'enregistrement</button><button class="btn btn-bleu" type="button" id="stop" hidden>■ Arrêter</button><audio id="ecoute" controls hidden></audio><button class="lien" type="button" id="refaire" hidden>Recommencer l\'enregistrement</button></div><p class="erreur" id="errRec"></p></section>';
+ }
+ h+='<div class="carte"><p class="erreur" id="err"></p><button class="btn btn-rouge envoi" type="button" id="envoyer">Envoyer mes exercices</button><p class="muted">Ta correction arrivera sur WhatsApp à la prochaine séance, avec le PDF.</p><a class="muted" href="../feedback/?t='+encodeURIComponent(T)+'">Voir mes corrections →</a></div>';
+ app.innerHTML=h;
+ var ta=$("texte");if(ta){var k="selc-dv-"+d.cycle_date;try{ta.value=localStorage.getItem(k)||""}catch(e){}var cpt=function(){var m=ta.value.trim().split(/\s+/).filter(Boolean).length;$("compte").textContent=m+(m>1?" mots":" mot");try{localStorage.setItem(k,ta.value)}catch(e){}};ta.oninput=cpt;cpt()}
+ brancherMicro();$("envoyer").onclick=envoyer;
+}
+
+var MIN=20,MAX=180,rec=null,flux=null,morceaux=[],t0=0,tic=null;
+function fmt(s){return Math.floor(s/60)+":"+("0"+Math.floor(s%60)).slice(-2)}
+function brancherMicro(){
+ if(!$("rec"))return;
+ $("rec").onclick=function(){
+  $("errRec").textContent="";
+  if(!navigator.mediaDevices||!window.MediaRecorder){$("errRec").textContent="Ton navigateur ne permet pas d'enregistrer. Ouvre ce lien avec Chrome (Android) ou Safari (iPhone).";return}
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
+   flux=s;morceaux=[];blob=null;
+   var type=["audio/webm;codecs=opus","audio/mp4","audio/webm","audio/ogg"].filter(function(t){return MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t)})[0];
+   rec=type?new MediaRecorder(s,{mimeType:type,audioBitsPerSecond:48000}):new MediaRecorder(s);
+   rec.ondataavailable=function(e){if(e.data&&e.data.size)morceaux.push(e.data)};
+   rec.onstop=function(){flux.getTracks().forEach(function(t){t.stop()});blob=new Blob(morceaux,{type:rec.mimeType||"audio/webm"});$("ecoute").src=URL.createObjectURL(blob);$("ecoute").hidden=false;$("refaire").hidden=false;$("rec").hidden=true;if(duree<MIN){$("errRec").textContent="Ton enregistrement est très court ("+Math.round(duree)+" s). Prends le temps de répondre aux questions.";blob=null}};
+   rec.start(1000);t0=Date.now();duree=0;tic=setInterval(function(){duree=(Date.now()-t0)/1000;$("chrono").textContent=fmt(duree)+" / 3:00";if(duree>=MAX)arreter()},250);
+   $("chrono").classList.add("on");$("rec").hidden=true;$("stop").hidden=false;$("ecoute").hidden=true;$("refaire").hidden=true;
+  }).catch(function(){$("errRec").textContent="Le micro est bloqué. Autorise le micro pour ce site dans ton navigateur, puis réessaie."});
+ };
+ $("stop").onclick=arreter;
+ $("refaire").onclick=function(){blob=null;$("rec").hidden=false;$("refaire").hidden=true;$("ecoute").hidden=true;$("chrono").textContent="0:00";$("errRec").textContent=""};
+}
+function arreter(){if(rec&&rec.state!=="inactive"){clearInterval(tic);rec.stop();$("chrono").classList.remove("on");$("stop").hidden=true}}
+
+function envoyer(){
+ var d=EX,err=$("err"),texte=($("texte")||{}).value||"",qcm=[];
+ if(d.kind==="listening"&&d.listening){for(var i=0;i<d.listening.questions.length;i++){var c=document.querySelector('input[name="q'+i+'"]:checked');if(!c){err.textContent="Réponds à toutes les questions du listening (question "+(i+1)+").";return}qcm.push(c.value)}}
+ if(texte.trim().split(/\s+/).filter(Boolean).length<5){err.textContent="Écris au moins quelques phrases en anglais.";return}
+ if(!blob){err.textContent="Enregistre ta réponse orale avant d'envoyer.";return}
+ err.textContent="";var b=$("envoyer");b.disabled=true;b.textContent="Envoi en cours… ne ferme pas la page";
+ var fd=new FormData();fd.append("a","submit");fd.append("t",T);fd.append("texte",texte);fd.append("qcm",JSON.stringify(qcm));fd.append("duree",Math.round(duree));
+ fd.append("audio",blob,"oral."+((blob.type||"").indexOf("mp4")>-1?"m4a":"webm"));
+ fetch(API,{method:"POST",body:fd}).then(function(r){return r.json().catch(function(){return{ok:false}})}).then(function(r){
+  if(r.ok){try{localStorage.removeItem("selc-dv-"+d.cycle_date)}catch(e){}
+   app.innerHTML='<div class="carte"><span class="etiquette">Envoyé</span><h1>Bravo '+esc(d.student)+' ! 🎉</h1>'+(r.listening?'<p>Listening : <span class="score">'+r.listening.score+' / '+r.listening.total+'</span></p>':'')+'<p>Tes exercices sont bien reçus. La correction se prépare : tu la recevras sur WhatsApp <b>'+prochaine(d.cycle_date)+' matin</b>, avec le PDF.</p><a class="btn btn-bleu" href="../feedback/?t='+encodeURIComponent(T)+'">Voir mes corrections</a></div>';window.scrollTo(0,0)}
+  else{err.textContent=r.err||"L'envoi n'a pas marché. Réessaie.";b.disabled=false;b.textContent="Envoyer mes exercices"}
+ }).catch(function(){err.textContent="Pas de connexion. Vérifie ta connexion internet et réessaie.";b.disabled=false;b.textContent="Envoyer mes exercices"});
+}
+</script>
+</body>
+</html>

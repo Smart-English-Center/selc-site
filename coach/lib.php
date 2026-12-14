@@ -35,6 +35,9 @@ SQL);
   $cols = array_column($pdo->query('PRAGMA table_info(students)')->fetchAll(), 'name');
   foreach (['email' => 'TEXT', 'level' => 'TEXT', 'inscription_id' => 'INTEGER'] as $c => $t)
     if (!in_array($c, $cols, true)) $pdo->exec("ALTER TABLE students ADD COLUMN $c $t");
+  $icols = array_column($pdo->query('PRAGMA table_info(inscriptions)')->fetchAll(), 'name');
+  foreach (['devoirs_token' => 'TEXT', 'devoirs_start' => 'TEXT', 'devoirs_error' => 'TEXT'] as $c => $t)
+    if (!in_array($c, $icols, true)) $pdo->exec("ALTER TABLE inscriptions ADD COLUMN $c $t");
   return $pdo;
 }
 
@@ -102,6 +105,20 @@ function send_alert(string $key, string $subject, string $body): bool {
   $ok = @mail(SELC_ALERT_TO, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $headers);
   db()->prepare('INSERT OR IGNORE INTO alerts_sent(k,at) VALUES(?,?)')->execute([$key, date('c')]);
   return $ok;
+}
+
+/** Inscrit l'étudiant dans le système de devoirs (Supabase, fonction « devoirs »). */
+const DEVOIRS_API = 'https://fiwliekmvdaszdqoczyj.supabase.co/functions/v1/devoirs';
+function devoirs_call(array $body): array {
+  $secret = setting('devoirs_secret');
+  if (!$secret) return ['ok' => false, 'err' => 'Clé de liaison des devoirs non configurée.'];
+  $ch = curl_init(DEVOIRS_API);
+  curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 25,
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_POSTFIELDS => json_encode(['secret' => $secret] + $body)]);
+  $raw = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); $cerr = curl_error($ch); curl_close($ch);
+  $r = json_decode((string)$raw, true);
+  if (!is_array($r)) return ['ok' => false, 'err' => 'Pas de réponse du système de devoirs (' . ($cerr ?: $code) . ').'];
+  return $r;
 }
 
 function page_head(string $title): void {

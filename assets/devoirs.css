@@ -1,0 +1,45 @@
+/* Pages Mes exercices / Mon feedback — Smart English Learning Center · by Coach Olivier */
+body{background:var(--gris)}
+.dv{max-width:720px;margin:0 auto;padding:20px 16px 60px;display:flex;flex-direction:column;gap:16px}
+.dv h1{font-family:'Barlow Condensed',sans-serif;font-size:clamp(34px,7vw,46px);color:var(--bleu);line-height:1;margin:4px 0}
+.carte{background:#fff;border-top:5px solid var(--bleu);padding:20px 18px;display:flex;flex-direction:column;gap:12px}
+.carte.rouge{border-top-color:var(--rouge)}
+.carte h2{font-family:'Barlow Condensed',sans-serif;font-size:28px;color:var(--bleu);margin:0;line-height:1.1}
+.carte h3{font-size:18px;margin:0}
+.etiquette{display:inline-flex;gap:8px;align-items:center;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:16px;letter-spacing:1.5px;color:#fff;background:var(--rouge);padding:4px 10px;text-transform:uppercase;align-self:flex-start}
+.etiquette.bleu{background:var(--bleu)}
+.muted{color:var(--txt2);font-size:15px;margin:0}
+.consigne{background:var(--gris);border-left:4px solid var(--bleu);padding:12px 14px;margin:0;white-space:pre-line}
+.questions{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+textarea{width:100%;min-height:170px;font:inherit;font-size:17px;padding:14px;border:2px solid #CBD3EA;border-radius:6px;color:var(--nuit);resize:vertical;box-sizing:border-box}
+textarea:focus{outline:none;border-color:var(--bleu)}
+.compte{font-size:14px;color:var(--txt2);text-align:right;margin:-6px 0 0}
+.lecteur iframe{width:100%;height:80px;border:0;background:var(--gris)}
+.qcm{display:flex;flex-direction:column;gap:14px}
+.qcm fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.qcm legend{font-weight:700;margin-bottom:6px}
+.qcm label{display:flex;gap:10px;align-items:center;background:var(--gris);padding:11px 12px;border-radius:6px;cursor:pointer;border:2px solid transparent;min-height:44px;box-sizing:border-box}
+.qcm label:has(input:checked){border-color:var(--bleu);background:#E8ECFA}
+.qcm input{width:20px;height:20px;flex:0 0 20px}
+.micro{display:flex;flex-direction:column;align-items:center;gap:12px;background:var(--gris);padding:18px;border-radius:8px}
+.chrono{font-family:'Barlow Condensed',sans-serif;font-size:44px;font-weight:800;color:var(--bleu);line-height:1}
+.chrono.on{color:var(--rouge)}
+.micro audio{width:100%}
+.lien{background:none;border:0;color:var(--txt2);text-decoration:underline;font:inherit;font-size:15px;cursor:pointer;padding:6px}
+.erreur{color:var(--rouge);font-weight:600;min-height:20px;margin:0}
+.ok{background:#DCF3E4;color:#1F7A3E;padding:14px;border-radius:6px;font-weight:600;margin:0}
+.info{background:#FFF4D6;color:#7A5300;padding:14px;border-radius:6px;margin:0}
+.envoi{width:100%}
+button[disabled]{opacity:.45;cursor:not-allowed}
+.pied{text-align:center;color:var(--txt2);font-size:14px}
+.corr{border-left:4px solid var(--rouge);padding:8px 12px;background:#FFF7F7;display:flex;flex-direction:column;gap:4px}
+.corr .avant{text-decoration:line-through;color:#8A1C1F}
+.corr .apres{color:#1F7A3E;font-weight:700}
+.corr .regle{font-size:15px;color:var(--nuit)}
+.corr .ex{font-size:14px;color:var(--txt2)}
+.pron{border-left:4px solid var(--bleu);padding:8px 12px;background:#F5F7FD;display:flex;flex-direction:column;gap:4px}
+.pron b{font-size:18px}
+.score{font-family:'Barlow Condensed',sans-serif;font-size:30px;font-weight:800;color:var(--rouge)}
+details summary{cursor:pointer;font-weight:600;color:var(--bleu)}
+.charge{text-align:center;padding:40px 0;color:var(--txt2)}
+[hidden]{display:none!important}

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Mes corrections | Smart English Learning Center</title>
+<link rel="icon" href="../assets/logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/devoirs.css">
+</head>
+<body>
+<header class="site"><div class="wrap"><a class="marque" href="../"><img src="../assets/logo.jpg" alt="Logo Smart English Learning Center"><div><b>Smart English Learning Center</b><span>by Coach Olivier</span></div></a></div></header>
+
+<main class="dv" id="app"><p class="charge">Chargement de tes corrections…</p></main>
+<p class="pied">Smart English Learning Center · by Coach Olivier</p>
+
+<script>
+var API="https://fiwliekmvdaszdqoczyj.supabase.co/functions/v1/devoirs";
+var T=new URLSearchParams(location.search).get("t")||"";
+var app=document.getElementById("app");
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function segs(a){return(a||[]).map(function(s){return s.type==="text"?esc(s.text):"<b>"+esc(s.text)+"</b>"}).join("")}
+function frDate(d){try{return new Intl.DateTimeFormat("fr-FR",{weekday:"long",day:"numeric",month:"long"}).format(new Date(d+"T12:00:00Z"))}catch(e){return d}}
+
+fetch(API+"?a=feedback&t="+encodeURIComponent(T)).then(function(r){return r.json()}).then(function(d){
+ if(!d.ok){app.innerHTML='<div class="carte"><h1>Lien non valable</h1><p>Utilise le lien reçu sur WhatsApp.</p></div>';return}
+ var h='<div><span class="etiquette">Mes corrections</span><h1>Bravo '+esc(d.student)+' !</h1><p class="muted">Voici tes corrections. Lis-les avant tes prochains exercices : c\'est comme ça qu\'on progresse.</p></div>';
+ if(!d.items.length)h+='<div class="carte"><p>Pas encore de correction publiée. Elles arrivent le lundi, le mercredi et le vendredi, après tes envois.</p><a class="btn btn-rouge" href="../exercices/?t='+encodeURIComponent(T)+'">Faire mes exercices</a></div>';
+ d.items.forEach(function(it,k){
+  h+='<section class="carte'+(k?'':' rouge')+'"><span class="etiquette'+(k?' bleu':'')+'">Correction du '+esc(frDate(it.delivery_date))+'</span><h2>'+esc(it.title)+'</h2>';
+  if(it.pdf)h+='<a class="btn btn-rouge" href="'+esc(it.pdf)+'" target="_blank" rel="noopener">📄 Télécharger le PDF</a>';
+  if(it.listening)h+='<p>🎧 Listening : <span class="score">'+it.listening.score+' / '+it.listening.total+'</span></p>';
+  var w=it.writing;
+  if(w){
+   h+='<h3>✍️ Writing</h3>';
+   if(w.status!=="assessed"&&w.reason)h+='<p class="info">'+esc(w.reason)+'</p>';
+   if(w.final_comment)h+='<p>'+esc(w.final_comment)+'</p>';
+   (w.corrections||[]).forEach(function(c){h+='<div class="corr"><span class="avant">'+esc(c.original)+'</span><span class="apres">→ '+segs(c.corrected_segments).replace(/<\/?b>/g,"")+'</span><span class="regle">'+segs(c.rule_segments)+'</span><span class="ex">'+segs(c.example_segments)+'</span></div>'});
+   h+='<details><summary>Revoir ma réponse écrite</summary><p class="consigne">'+esc(it.writing_answer)+'</p></details>';
+  }
+  var s=it.speaking;
+  if(s){
+   h+='<h3>🎙️ Speaking</h3>';
+   if(s.status!=="assessed"&&s.reason)h+='<p class="info">'+esc(s.reason)+'</p>';
+   if(s.final_comment)h+='<p>'+esc(s.final_comment)+'</p>';
+   (s.pronunciation_corrections||[]).forEach(function(p){h+='<div class="pron"><b>'+esc(p.word_or_expression)+' <span class="muted">'+esc(p.target_ipa||"")+'</span></b><span>'+segs(p.french_cue_segments)+'</span><span class="muted">'+segs(p.articulation_segments)+'</span></div>'});
+  }
+  h+='</section>';
+ });
+ h+='<a class="btn btn-bleu" href="../exercices/?t='+encodeURIComponent(T)+'">Mes exercices du jour →</a>';
+ app.innerHTML=h;
+}).catch(function(){app.innerHTML='<div class="carte"><h1>Pas de connexion</h1><p>Vérifie ta connexion internet puis recharge la page.</p></div>'});
+</script>
+</body>
+</html>
