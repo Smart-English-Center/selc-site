@@ -57,7 +57,7 @@ for ($i = 0; $i < $nq; $i++) {
   $f = $_FILES['audio' . $i] ?? null;
   if (!$f || $f['error'] !== UPLOAD_ERR_OK || $f['size'] < 1000 || $f['size'] > 20 * 1024 * 1024) out(400, ['ok' => false, 'err' => 'Il manque l\'enregistrement de la question ' . ($i + 1) . ' du Speaking.']);
   $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']) ?: '';
-  $ext = str_contains($mime, 'mp4') || str_contains($mime, 'm4a') || str_contains($mime, 'aac') ? 'm4a' : (str_contains($mime, 'ogg') ? 'ogg' : (str_contains($mime, 'mpeg') ? 'mp3' : (str_contains($mime, 'wav') ? 'wav' : 'webm')));
+  $ext = str_contains($mime, 'mp4') || str_contains($mime, 'm4a') || str_contains($mime, 'aac') ? 'm4a' : (str_contains($mime, 'ogg') ? 'ogg' : (str_contains($mime, 'mpeg') ? 'mp3' : (str_contains($mime, 'wav') ? 'wav' : (str_contains($mime, 'amr') ? 'amr' : (str_contains($mime, '3gp') ? '3gp' : 'webm')))));
   $name = 'q' . ($i + 1) . '.' . $ext;
   if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $name)) out(500, ['ok' => false, 'err' => 'Enregistrement impossible. Réessaie.']);
   $audio[] = ['file' => $name, 'sec' => (int)($_POST['sec' . $i] ?? 0)];
