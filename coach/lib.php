@@ -36,16 +36,16 @@ CREATE TABLE IF NOT EXISTS inscriptions (id INTEGER PRIMARY KEY, created_at TEXT
 SQL);
   $cols = array_column($pdo->query('PRAGMA table_info(students)')->fetchAll(), 'name');
   foreach (['email' => 'TEXT', 'level' => 'TEXT', 'inscription_id' => 'INTEGER'] as $c => $t)
-    if (!in_array($c, $cols, true)) $pdo->exec("ALTER TABLE students ADD COLUMN $c $t");
+    if (!in_array($c, $cols, true)) try { $pdo->exec("ALTER TABLE students ADD COLUMN $c $t"); } catch (Throwable $e) {}
   $icols = array_column($pdo->query('PRAGMA table_info(inscriptions)')->fetchAll(), 'name');
   foreach (['devoirs_token' => 'TEXT', 'devoirs_start' => 'TEXT', 'devoirs_error' => 'TEXT'] as $c => $t)
-    if (!in_array($c, $icols, true)) $pdo->exec("ALTER TABLE inscriptions ADD COLUMN $c $t");
+    if (!in_array($c, $icols, true)) try { $pdo->exec("ALTER TABLE inscriptions ADD COLUMN $c $t"); } catch (Throwable $e) {}
   $tcols = array_column($pdo->query('PRAGMA table_info(test_invites)')->fetchAll(), 'name');
   foreach (['coach_token' => 'TEXT', 'speaking_comment' => 'TEXT'] as $c => $t)
-    if (!in_array($c, $tcols, true)) $pdo->exec("ALTER TABLE test_invites ADD COLUMN $c $t");
+    if (!in_array($c, $tcols, true)) try { $pdo->exec("ALTER TABLE test_invites ADD COLUMN $c $t"); } catch (Throwable $e) {}
   $scols = array_column($pdo->query('PRAGMA table_info(students)')->fetchAll(), 'name');
   foreach (['fee_total' => 'INTEGER', 'fee_note' => 'TEXT'] as $c => $t)
-    if (!in_array($c, $scols, true)) $pdo->exec("ALTER TABLE students ADD COLUMN $c $t");
+    if (!in_array($c, $scols, true)) try { $pdo->exec("ALTER TABLE students ADD COLUMN $c $t"); } catch (Throwable $e) {}
   $pdo->exec("CREATE TABLE IF NOT EXISTS payments (id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL REFERENCES students(id), paid_on TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS coach_payments (id INTEGER PRIMARY KEY, coach_id INTEGER NOT NULL REFERENCES coaches(id), paid_on TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL, label TEXT, created_at TEXT NOT NULL);");
   return $pdo;
