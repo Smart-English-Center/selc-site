@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $pdo->prepare('DELETE FROM attendance WHERE session_id=?')->execute([$sid]);
       if (!$cancel) {
         $present = array_map('intval', (array)($_POST['p'] ?? []));
-        $ss = $pdo->prepare('SELECT id FROM students WHERE group_id=? AND active=1'); $ss->execute([$gid]);
+        $ss = $pdo->prepare('SELECT id FROM students WHERE group_id=? AND active=1 AND suspended=0'); $ss->execute([$gid]);
         $ins = $pdo->prepare('INSERT INTO attendance(session_id,student_id,present) VALUES(?,?,?)');
         foreach ($ss->fetchAll(PDO::FETCH_COLUMN) as $stid) $ins->execute([$sid, $stid, in_array((int)$stid, $present, true) ? 1 : 0]);
       }
@@ -59,7 +59,7 @@ if ($g && isset($groups[$g]) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && $d <=
   $s = $pdo->prepare('SELECT * FROM sessions WHERE group_id=? AND date=?'); $s->execute([$g, $d]); $sess = $s->fetch() ?: null;
   $pres = [];
   if ($sess) { $a = $pdo->prepare('SELECT student_id, present FROM attendance WHERE session_id=?'); $a->execute([$sess['id']]); foreach ($a->fetchAll() as $r) $pres[$r['student_id']] = (int)$r['present']; }
-  $ss = $pdo->prepare('SELECT * FROM students WHERE group_id=? AND active=1 ORDER BY name'); $ss->execute([$g]); $students = $ss->fetchAll();
+  $ss = $pdo->prepare('SELECT * FROM students WHERE group_id=? AND active=1 AND suspended=0 ORDER BY name'); $ss->execute([$g]); $students = $ss->fetchAll();
   echo '<div class="card"><h2>' . h($grp['name']) . ' · ' . h(fr_date($d)) . '</h2><form method="post">';
   echo '<input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="g" value="' . $g . '"><input type="hidden" name="d" value="' . h($d) . '">';
   echo '<div class="row"><div><label for="start">Début réel</label><input type="time" id="start" name="start" value="' . h($sess['start_time'] ?? $grp['start_time']) . '"></div>';

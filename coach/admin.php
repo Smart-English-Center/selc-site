@@ -130,6 +130,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   } elseif ($a === 'test_reopen') {
     $pdo->prepare("UPDATE test_invites SET submitted_at=NULL, started_at=NULL, status='envoyé', answers=NULL, writing=NULL, audio=NULL, grammar_score=NULL, vocab_score=NULL, ai_json=NULL, writing_scores=NULL, speaking_scores=NULL, total=NULL, verdict=NULL, published_at=NULL WHERE id=?")->execute([(int)$_POST['id']]);
     $msg = 'Test rouvert : l\'étudiant peut le refaire avec le même lien.'; $tab = 'tests';
+  } elseif ($a === 'suspend' || $a === 'reactivate') {
+    $q = $pdo->prepare('SELECT s.*, i.devoirs_token FROM students s LEFT JOIN inscriptions i ON i.id=s.inscription_id WHERE s.id=?'); $q->execute([(int)$_POST['id']]); $st = $q->fetch();
+    if ($st) {
+      $newGroup = ($a === 'reactivate' && (int)($_POST['group_id'] ?? 0)) ? (int)$_POST['group_id'] : (int)$st['group_id'];
+      $start = null;
+      if ($a === 'reactivate' && $newGroup !== (int)$st['group_id']) { $g = $pdo->prepare('SELECT starts_on FROM groups WHERE id=?'); $g->execute([$newGroup]); $start = $g->fetchColumn() ?: null; }
+      $r = ['ok' => true];
+      if ($st['devoirs_token']) $r = devoirs_call(['a' => 'status', 'token' => $st['devoirs_token'], 'action' => $a === 'suspend' ? 'pause' : 'resume', 'starts_on' => $start]);
+      if (!empty($r['ok'])) {
+        if ($a === 'suspend') { $pdo->prepare('UPDATE students SET suspended=1, suspended_at=? WHERE id=?')->execute([date('c'), $st['id']]); $msg = '⏸️ ' . $st['name'] . ' est suspendu(e) : plus d\'exercices à partir de la prochaine séance.'; }
+        else { $pdo->prepare('UPDATE students SET suspended=0, suspended_at=NULL, group_id=? WHERE id=?')->execute([$newGroup ?: null, $st['id']]); $msg = '▶️ ' . $st['name'] . ' est réactivé(e)' . ($newGroup !== (int)$st['group_id'] ? ' dans le groupe ' . (string)$pdo->query('SELECT name FROM groups WHERE id=' . (int)$newGroup)->fetchColumn() : '') . ' : les exercices reprennent à la prochaine séance.'; }
+        if (!$st['devoirs_token']) $msg .= ' (Cet étudiant n\'a pas de devoirs en ligne : seule la liste de présence change.)';
+      } else $msg = '⚠️ Le système des devoirs n\'a pas répondu : ' . ($r['err'] ?? 'erreur') . '. Rien n\'a changé, réessaie.';
+    }
+    $tab = 'paiements';
   } elseif ($a === 'fee_save') {
     $fee = $_POST['fee_total'] === '' ? null : max(0, (int)preg_replace('/\D/', '', (string)$_POST['fee_total']));
     $pdo->prepare('UPDATE students SET fee_total=?, fee_note=? WHERE id=?')->execute([$fee, $s('fee_note', 200), (int)$_POST['id']]);
@@ -419,6 +434,7 @@ if ($tab === 'groupes') {
 if ($tab === 'paiements') {
   $F = fn($n) => number_format((int)$n, 0, ',', ' ') . ' F';
   $hid = fn($a) => '<input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="' . $a . '">';
+  $grpOpts = function ($cur) use ($groups) { $o = ''; foreach ($groups as $g) if ($g['active'] || (int)$g['id'] === (int)$cur) $o .= '<option value="' . (int)$g['id'] . '"' . ((int)$g['id'] === (int)$cur ? ' selected' : '') . '>' . h($g['name']) . ((int)$g['id'] === (int)$cur ? ' (même groupe)' : '') . '</option>'; return $o ?: '<option value="0">—</option>'; };
   $act = h($u(['tab' => 'paiements', 'mois' => $mois]));
   $moisFr = fn($m) => ['01' => 'janvier', '02' => 'février', '03' => 'mars', '04' => 'avril', '05' => 'mai', '06' => 'juin', '07' => 'juillet', '08' => 'août', '09' => 'septembre', '10' => 'octobre', '11' => 'novembre', '12' => 'décembre'][substr($m, 5, 2)] . ' ' . substr($m, 0, 4);
   $prev = date('Y-m', strtotime($mois . '-01 -1 month')); $next = date('Y-m', strtotime($mois . '-01 +1 month'));
@@ -429,17 +445,28 @@ if ($tab === 'paiements') {
   echo '<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a class="btn petit clair" href="' . h($u(['tab' => 'paiements', 'mois' => $prev])) . '">← ' . h($moisFr($prev)) . '</a><b style="font-size:20px;text-transform:capitalize">' . h($moisFr($mois)) . '</b><a class="btn petit clair" href="' . h($u(['tab' => 'paiements', 'mois' => $next])) . '">' . h($moisFr($next)) . ' →</a> <a class="btn petit" href="' . h($u(['tab' => 'paiements', 'mois' => $mois, 'export' => 'csv'])) . '">⬇️ Exporter le mois (Excel)</a></p>';
   echo '<div class="kpis"><div class="kpi"><b>' . $F($in) . '</b><span>Encaissé ce mois (étudiants)</span></div><div class="kpi"><b>' . $F($outc) . '</b><span>Payé aux coachs (' . h($moisFr($mois)) . ')</span></div><div class="kpi"><b' . ($in - $outc < 0 ? ' class="ko"' : '') . '>' . $F($in - $outc) . '</b><span>Reste du mois</span></div><div class="kpi"><b>' . $F($reste) . '</b><span>Reste à encaisser (tous)</span></div></div>';
 
+  $late = array_filter($studs, fn($x) => $x['fee_total'] !== null && $x['fee_total'] - $x['paid'] > 0 && !$x['suspended']);
+  if ($late) {
+    echo '<div class="card"><h2>🔔 À relancer (' . count($late) . ')</h2><p class="muted">Étudiants actifs qui n\'ont pas tout payé. Le bouton ouvre WhatsApp avec un rappel prêt à envoyer.</p>';
+    foreach ($late as $x) { $pr = explode(' ', trim($x['name']))[0]; $rest = $x['fee_total'] - $x['paid'];
+      $txt = "Bonjour $pr, c'est Coach Olivier de Smart English Learning Center. Petit rappel : il reste " . number_format($rest, 0, ',', ' ') . " F CFA à régler pour ta formation. Merci de faire le paiement dès que possible pour continuer à recevoir tes cours et tes exercices. Bonne journée !";
+      echo '<p style="margin:6px 0">' . h($x['name']) . ' · reste <b class="ko">' . $F($rest) . '</b> ' . ($x['whatsapp'] ? '<a class="btn petit" target="_blank" rel="noopener" href="https://wa.me/' . h(preg_replace('/\D/', '', $x['whatsapp'])) . '?text=' . rawurlencode($txt) . '">💬 Relancer sur WhatsApp</a>' : '<span class="muted">(pas de WhatsApp)</span>') . '</p>'; }
+    echo '</div>';
+  }
   echo '<div class="card"><h2>👩‍🎓 Étudiants</h2><p class="muted">Mets le <b>montant total</b> que l\'étudiant doit payer (sa formule). Ajoute chaque paiement reçu : le reste se calcule tout seul. Les étudiants se gèrent dans l\'onglet Étudiants.</p><div class="scroll"><table><tr><th>Étudiant</th><th>Groupe</th><th>Montant total</th><th>Payé</th><th>Reste</th><th>Statut</th><th>Nouveau paiement</th></tr>';
   $hist = []; foreach ($pdo->query('SELECT * FROM payments ORDER BY paid_on DESC, id DESC') as $p) $hist[$p['student_id']][] = $p;
   foreach ($studs as $st) {
     $fee = $st['fee_total']; $r = $fee === null ? null : max(0, $fee - $st['paid']);
-    $pill = $fee === null ? '<span class="pill g">Montant à fixer</span>' : ($r == 0 ? '<span class="pill v">✅ Payé</span>' : ($st['paid'] > 0 ? '<span class="pill o">Partiel</span>' : '<span class="pill r">Non payé</span>'));
+    $pill = $st['suspended'] ? '<span class="pill r">⏸️ Suspendu</span> ' : '';
+    $pill .= $fee === null ? '<span class="pill g">Montant à fixer</span>' : ($r == 0 ? '<span class="pill v">✅ Payé</span>' : ($st['paid'] > 0 ? '<span class="pill o">Partiel</span>' : '<span class="pill r">Non payé</span>'));
     $fid = 'fee' . (int)$st['id'];
     echo '<tr><td><b>' . h($st['name']) . '</b>';
     if (!empty($hist[$st['id']])) { echo '<details><summary class="muted">' . count($hist[$st['id']]) . ' paiement(s)</summary>'; foreach ($hist[$st['id']] as $p) echo '<form method="post" action="' . $act . '" style="margin:2px 0" onsubmit="return confirm(\'Supprimer ce paiement ?\')">' . $hid('pay_del') . '<input type="hidden" name="pid" value="' . (int)$p['id'] . '">' . h(date('d/m/Y', strtotime($p['paid_on']))) . ' · <b>' . $F($p['amount']) . '</b>' . ($p['note'] ? ' · ' . h($p['note']) : '') . ' <button class="btn petit clair" type="submit" title="Supprimer">✕</button></form>'; echo '</details>'; }
     echo '</td><td>' . h($groupName[$st['group_id']] ?? '—') . '</td>';
     echo '<td><form id="' . $fid . '" method="post" action="' . $act . '">' . $hid('fee_save') . '<input type="hidden" name="id" value="' . (int)$st['id'] . '"><input type="text" inputmode="numeric" name="fee_total" value="' . h($fee === null ? '' : (string)$fee) . '" placeholder="ex. 150000" style="width:110px"> <input type="text" name="fee_note" value="' . h((string)$st['fee_note']) . '" placeholder="note (ex. 25 000/mois)" style="width:140px"> <button class="btn petit clair" type="submit">OK</button></form></td>';
-    echo '<td>' . $F($st['paid']) . '</td><td>' . ($r === null ? '—' : '<b' . ($r > 0 ? ' class="ko"' : '') . '>' . $F($r) . '</b>') . '</td><td>' . $pill . '</td>';
+    echo '<td>' . $F($st['paid']) . '</td><td>' . ($r === null ? '—' : '<b' . ($r > 0 ? ' class="ko"' : '') . '>' . $F($r) . '</b>') . '</td><td>' . $pill . ($st['suspended']
+      ? '<form method="post" action="' . $act . '" style="margin-top:6px">' . $hid('reactivate') . '<input type="hidden" name="id" value="' . (int)$st['id'] . '"><select name="group_id" style="max-width:150px" title="Groupe au retour">' . $grpOpts($st['group_id']) . '</select> <button class="btn petit" type="submit">▶️ Réactiver</button></form>'
+      : '<form method="post" action="' . $act . '" style="margin-top:6px" onsubmit="return confirm(\'Suspendre ' . h(addslashes($st['name'])) . ' ? Il ne recevra plus d\\\'exercices.\')">' . $hid('suspend') . '<input type="hidden" name="id" value="' . (int)$st['id'] . '"><button class="btn petit clair" type="submit">⏸️ Suspendre</button></form>') . '</td>';
     echo '<td><form method="post" action="' . $act . '" style="display:flex;gap:4px;flex-wrap:wrap">' . $hid('pay_add') . '<input type="hidden" name="id" value="' . (int)$st['id'] . '"><input type="text" inputmode="numeric" name="amount" placeholder="Montant" required style="width:95px"><input type="date" name="paid_on" value="' . date('Y-m-d') . '" style="width:140px"><input type="text" name="note" placeholder="note" style="width:90px"><button class="btn petit" type="submit">+ Ajouter</button></form></td></tr>';
   }
   if (!$studs) echo '<tr><td colspan="7" class="muted">Aucun étudiant actif. Ajoute-les dans l\'onglet Étudiants (ou valide une inscription).</td></tr>';

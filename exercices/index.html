@@ -29,6 +29,7 @@ function message(titre,texte){app.innerHTML='<div class="carte"><h1>'+esc(titre)
 
 fetch(API+"?a=exercices&t="+encodeURIComponent(T)).then(function(r){return r.json()}).then(function(d){
  if(!d.ok){message("Lien non valable","Utilise le lien reçu sur WhatsApp. Un souci ? Écris à Coach Olivier : <a href='https://wa.me/2250153231090'>+225 01 53 23 10 90</a>.");return}
+ if(d.state==="suspended"){message("Accès suspendu","Bonjour "+esc(d.student)+", ton accès aux exercices est suspendu pour le moment. Tes anciennes corrections restent disponibles.<br><br>Pour le réactiver, écris à Coach Olivier :<br><br><a class=\"btn btn-rouge\" href=\"https://wa.me/2250153231090?text="+encodeURIComponent("Bonjour Coach Olivier, je souhaite réactiver mon accès aux exercices SELC.")+"\" target=\"_blank\" rel=\"noopener\">Écrire à Coach Olivier sur WhatsApp</a> <a class=\"btn btn-bleu\" href=\"../feedback/?t="+encodeURIComponent(T)+"\">Mes corrections</a>");return}
  if(d.state==="not_started"){message("Bientôt !","Bonjour "+esc(d.student)+", ton programme "+esc(d.level)+" commence le <b>"+frDate(d.starts_on)+"</b>. Tu recevras tes premiers exercices ce jour-là sur WhatsApp.");return}
  if(d.state!=="open"){message("Pas encore d'exercice","Bonjour "+esc(d.student)+", tes prochains exercices arrivent lundi, mercredi ou vendredi matin sur WhatsApp.");return}
  EX=d;afficher();

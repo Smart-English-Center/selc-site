@@ -29,7 +29,7 @@ if (date('N') === '1' && (int)date('G') >= 7) {
     $lines[] = '- ' . $g['name'] . ' (' . ($g['coach'] ?: '—') . ") : $done/" . count($planned) . ' séances faites, ' . $cancel . ' annulée(s), ' . $missing . ' rapport(s) manquant(s), ' . $late . ' début(s) en retard';
   }
   $risk = [];
-  foreach ($pdo->query('SELECT s.id, s.name, g.name AS grp FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.active=1')->fetchAll() as $st) {
+  foreach ($pdo->query('SELECT s.id, s.name, g.name AS grp FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.active=1 AND s.suspended=0')->fetchAll() as $st) {
     $x = student_stats((int)$st['id']);
     if ($x['absent_streak'] >= 2 || ($x['rate'] !== null && $x['rate'] < 50)) $risk[] = '- ' . $st['name'] . ' (' . ($st['grp'] ?: '—') . ') : présence ' . $x['rate'] . ' %, ' . $x['absent_streak'] . ' absence(s) de suite';
   }
