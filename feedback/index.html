@@ -10,6 +10,20 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/style.css">
 <link rel="stylesheet" href="../assets/devoirs.css">
+<style>
+.entete-pdf,.pied-pdf{display:none}
+@media print{
+ @page{margin:14mm}
+ body{background:#fff!important}
+ header.site,.pied,.btn,.pdf-btn,body.impression main>div,body.impression main>a{display:none!important}
+ body.impression section.carte:not(.a-imprimer){display:none!important}
+ section.carte{box-shadow:none!important;border:0!important;padding:0!important;break-inside:auto}
+ .entete-pdf{display:block;border-bottom:3px solid #1E3A8A;padding-bottom:8px;margin-bottom:12px;font-size:13px;color:#1E3A8A}
+ .pied-pdf{display:block;border-top:1px solid #ccc;margin-top:16px;padding-top:6px;font-size:11px;color:#666;text-align:center}
+ .corr,.pron{break-inside:avoid}
+ details>summary{display:none}
+}
+</style>
 </head>
 <body>
 <header class="site"><div class="wrap"><a class="marque" href="../"><img src="../assets/logo.jpg" alt="Logo Smart English Learning Center"><div><b>Smart English Learning Center</b><span>by Coach Olivier</span></div></a></div></header>
@@ -30,8 +44,8 @@ fetch(API+"?a=feedback&t="+encodeURIComponent(T)).then(function(r){return r.json
  var h='<div><span class="etiquette">Mes corrections</span><h1>Bravo '+esc(d.student)+' !</h1><p class="muted">Voici tes corrections. Lis-les avant tes prochains exercices : c\'est comme ça qu\'on progresse.</p></div>';
  if(!d.items.length)h+='<div class="carte"><p>Pas encore de correction publiée. Elles arrivent le lundi, le mercredi et le vendredi, après tes envois.</p><a class="btn btn-rouge" href="../exercices/?t='+encodeURIComponent(T)+'">Faire mes exercices</a></div>';
  d.items.forEach(function(it,k){
-  h+='<section class="carte'+(k?'':' rouge')+'"><span class="etiquette'+(k?' bleu':'')+'">Correction du '+esc(frDate(it.delivery_date))+'</span><h2>'+esc(it.title)+'</h2>';
-  if(it.pdf)h+='<a class="btn btn-rouge" href="'+esc(it.pdf)+'" target="_blank" rel="noopener">📄 Télécharger le PDF</a>';
+  h+='<section class="carte'+(k?'':' rouge')+'"><p class="entete-pdf">Smart English Learning Center · by Coach Olivier<br><b>'+esc(d.student)+'</b> · Niveau '+esc(it.level||"")+' · Correction du '+esc(frDate(it.delivery_date))+'</p><span class="etiquette'+(k?' bleu':'')+'">Correction du '+esc(frDate(it.delivery_date))+'</span><h2>'+esc(it.title)+'</h2>';
+  h+='<button class="btn btn-rouge pdf-btn" type="button" data-k="'+k+'">📄 Télécharger le PDF de ma correction</button>';
   if(it.listening)h+='<p>🎧 Listening : <span class="score">'+it.listening.score+' / '+it.listening.total+'</span></p>';
   var w=it.writing;
   if(w){
@@ -48,10 +62,15 @@ fetch(API+"?a=feedback&t="+encodeURIComponent(T)).then(function(r){return r.json
    if(s.final_comment)h+='<p>'+esc(s.final_comment)+'</p>';
    (s.pronunciation_corrections||[]).forEach(function(p){h+='<div class="pron"><b>'+esc(p.word_or_expression)+' <span class="muted">'+esc(p.target_ipa||"")+'</span></b><span>'+segs(p.french_cue_segments)+'</span><span class="muted">'+segs(p.articulation_segments)+'</span></div>'});
   }
-  h+='</section>';
+  h+='<p class="pied-pdf">Smart English Learning Center · by Coach Olivier · smartenglishlearningcenter.com</p></section>';
  });
  h+='<a class="btn btn-bleu" href="../exercices/?t='+encodeURIComponent(T)+'">Mes exercices du jour →</a>';
  app.innerHTML=h;
+ app.querySelectorAll(".pdf-btn").forEach(function(b){b.onclick=function(){
+  var secs=app.querySelectorAll("section.carte");secs.forEach(function(x,i){x.classList.toggle("a-imprimer",i==b.getAttribute("data-k"))});
+  app.querySelectorAll("details").forEach(function(x){x.open=true});document.body.classList.add("impression");
+  setTimeout(function(){window.print()},100)}});
+ window.addEventListener("afterprint",function(){document.body.classList.remove("impression")});
 }).catch(function(){app.innerHTML='<div class="carte"><h1>Pas de connexion</h1><p>Vérifie ta connexion internet puis recharge la page.</p></div>'});
 </script>
 </body>

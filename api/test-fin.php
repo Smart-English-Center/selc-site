@@ -19,6 +19,7 @@ if (isset($_GET['r'])) {
   if (!$inv['published_at']) out(200, ['ok' => true, 'published' => false, 'name' => $first, 'level' => $def['level']]);
   $ws = json_decode((string)$inv['writing_scores'], true) ?: []; $ss = json_decode((string)$inv['speaking_scores'], true) ?: [];
   $ai = json_decode((string)$inv['ai_json'], true) ?: [];
+  [, , $det] = test_scores($def, json_decode((string)$inv['answers'], true) ?: []);
   out(200, ['ok' => true, 'published' => true, 'name' => $first, 'level' => $def['level'], 'title' => $def['title'], 'subtitle' => $def['subtitle'],
     'pass' => $def['pass'], 'total' => (int)$inv['total'], 'verdict' => $inv['verdict'], 'comment' => $inv['comment'],
     'parts' => [
@@ -30,6 +31,8 @@ if (isset($_GET['r'])) {
     'writing_criteria' => array_map(fn($c, $i) => [$c[0], (float)($ws[$i] ?? 0), $c[1]], $def['writing']['criteria'], array_keys($def['writing']['criteria'])),
     'speaking_criteria' => array_map(fn($c, $i) => [$c[0], (float)($ss[$i] ?? 0), $c[1]], $def['speaking']['criteria'], array_keys($def['speaking']['criteria'])),
     'corrections' => $ai['corrections'] ?? [],
+    'qcm' => $det, 'writing_text' => (string)$inv['writing'], 'writing_title' => $def['writing']['title'] ?? '',
+    'speaking_comment' => (string)($inv['speaking_comment'] ?? ''),
   ]);
 }
 

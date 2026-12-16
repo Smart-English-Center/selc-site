@@ -17,6 +17,9 @@
 .verdict.ok{background:#1F7A3E}.verdict.ko{background:var(--rouge)}
 .ligne-p{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #E1E6F5}
 .ligne-p b{color:var(--bleu)}
+.qr{display:flex;flex-direction:column;gap:3px;padding:10px 0;border-bottom:1px solid #E1E6F5;font-size:15px}
+.qr:last-child{border-bottom:0}.qr.faux span:first-of-type{color:#B3261E}.qr.bon span{color:#0A7A3D}.qr .juste{color:#0A7A3D;font-weight:700}
+@media print{header.site,.pied,.btn{display:none!important}body{background:#fff!important}.carte{box-shadow:none!important;break-inside:auto}.qr{break-inside:avoid}details>summary{display:none}}
 </style>
 </head>
 <body>
@@ -36,7 +39,14 @@ fetch("../api/test-fin.php?r=1&t="+encodeURIComponent(T)).then(function(r){retur
  if(d.comment)h+='<div class="carte"><h2>Le mot de Coach Olivier</h2><p style="white-space:pre-line">'+esc(d.comment)+'</p></div>';
  h+='<div class="carte"><h3>✍️ Writing</h3>'+d.writing_criteria.map(function(c){return'<div class="ligne-p"><span>'+esc(c[0])+'</span><b>'+n(c[1])+' / '+c[2]+'</b></div>'}).join("");
  if(d.corrections&&d.corrections.length)h+='<p><b>Tes corrections</b></p>'+d.corrections.map(function(c){return'<div class="corr"><span class="avant">'+esc(c.original)+'</span><span class="apres">→ '+esc(c.corrected)+'</span><span class="regle">'+esc(c.explanation)+'</span></div>'}).join("");
- h+='</div><div class="carte"><h3>🎙️ Speaking</h3>'+d.speaking_criteria.map(function(c){return'<div class="ligne-p"><span>'+esc(c[0])+'</span><b>'+n(c[1])+' / '+c[2]+'</b></div>'}).join("")+'</div>';
+ if(d.writing_text)h+='<details><summary>Revoir mon texte</summary><p class="consigne" style="white-space:pre-line">'+esc(d.writing_text)+'</p></details>';
+ h+='</div><div class="carte"><h3>🎙️ Speaking</h3>'+d.speaking_criteria.map(function(c){return'<div class="ligne-p"><span>'+esc(c[0])+'</span><b>'+n(c[1])+' / '+c[2]+'</b></div>'}).join("");
+ if(d.speaking_comment)h+='<p><b>Le commentaire de Coach Olivier</b></p><p style="white-space:pre-line">'+esc(d.speaking_comment)+'</p>';
+ h+='</div>';
+ if(d.qcm)[["grammar","📘 Grammar"],["vocabulary","📗 Vocabulary"]].forEach(function(p){var L=d.qcm[p[0]]||[],ok=L.filter(function(x){return x.ok}).length;
+  h+='<div class="carte"><h3>'+p[1]+' · '+ok+' / '+L.length+'</h3><p class="muted">Chaque question avec ta réponse et la bonne réponse.</p>'+L.map(function(x,i){
+   return'<div class="qr '+(x.ok?'bon':'faux')+'"><b>'+(i+1)+'. '+esc(x.q)+'</b><span>'+(x.ok?'✅ ':'❌ ')+'Ta réponse : '+esc(x.given||"—")+'</span>'+(x.ok?'':'<span class="juste">✔️ Bonne réponse : '+esc(x.right)+'</span>')+'</div>'}).join("")+'</div>'});
+ h+='<button class="btn btn-rouge" type="button" onclick="document.querySelectorAll(\'details\').forEach(function(x){x.open=true});window.print()">📄 Télécharger mon résultat en PDF</button>';
  app.innerHTML=h;
 }).catch(function(){app.innerHTML='<div class="carte"><h1>Pas de connexion</h1><p>Recharge la page.</p></div>'});
 </script>
