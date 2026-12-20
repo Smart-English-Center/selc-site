@@ -176,3 +176,74 @@ function page_head(string $title): void {
   echo '<header class="top"><img src="../assets/logo.jpg" alt=""><div><b>Suivi des cours</b><span>Smart English Learning Center · by Coach Olivier</span></div></header><main>';
 }
 function page_foot(): void { echo '</main></body></html>'; }
+
+// ---------- Suivi des devoirs (page coach + admin) ----------
+/** Texte d'une liste de segments [{text,type}] de la correction. */
+function seg_text($segs): string { $o = ''; foreach ((array)$segs as $x) $o .= is_array($x) ? (string)($x['text'] ?? '') : (string)$x; return $o; }
+
+/** Bloc HTML « Devoirs du jour » pour une liste de groupes. $url(array $params) construit le lien de la page. */
+function staff_devoirs(PDO $pdo, array $groups, string $date, callable $url): string {
+  if (!$groups) return '<div class="card"><p>Aucun groupe.</p></div>';
+  $ids = implode(',', array_map('intval', array_keys($groups)));
+  $rows = $pdo->query("SELECT s.id, s.name, s.group_id, s.suspended, i.devoirs_token FROM students s LEFT JOIN inscriptions i ON i.id=s.inscription_id WHERE s.active=1 AND s.group_id IN ($ids) ORDER BY s.name")->fetchAll();
+  $tokens = array_values(array_filter(array_column($rows, 'devoirs_token')));
+  $r = devoirs_call(['a' => 'staff_day', 'tokens' => $tokens, 'date' => $date ?: date('Y-m-d')]);
+  if (empty($r['ok'])) return '<div class="err">Le suivi des devoirs ne répond pas pour le moment (' . h($r['err'] ?? 'erreur') . '). Réessaie dans un instant.</div>';
+  $hasEx = fn($r) => (bool)array_filter($r['students'] ?? [], fn($s) => !empty($s['exercise']));
+  if (!$date && !$hasEx($r) && !empty($r['dates'][0]) && $r['dates'][0] !== $r['date']) $r = devoirs_call(['a' => 'staff_day', 'tokens' => $tokens, 'date' => $r['dates'][0]]);
+  $date = (string)($r['date'] ?? $date);
+  $by = []; foreach ($r['students'] ?? [] as $s) $by[$s['token']] = $s;
+
+  $out = '<div class="card"><h2 style="margin-bottom:6px">📚 Devoirs du ' . h(fr_date($date)) . '</h2><p class="muted" style="margin:0 0 8px">Les mêmes exercices que tes étudiants, qui a rendu, et leur correction dès qu\'elle est prête.</p><p style="display:flex;flex-wrap:wrap;gap:6px">';
+  foreach ($r['dates'] ?? [] as $d) $out .= '<a class="btn petit' . ($d === $date ? '' : ' clair') . '" href="' . h($url(['d' => $d])) . '">' . h(fr_date($d)) . '</a>';
+  $out .= '</p></div>';
+
+  foreach ($groups as $gid => $g) {
+    $mine = array_filter($rows, fn($x) => (int)$x['group_id'] === (int)$gid);
+    $ex = null; foreach ($mine as $x) if ($x['devoirs_token'] && !empty($by[$x['devoirs_token']]['exercise'])) { $ex = $by[$x['devoirs_token']]['exercise']; break; }
+    $out .= '<div class="card"><h2>' . h($g['name']) . '</h2>';
+    if (!$mine) { $out .= '<p class="muted">Aucun étudiant dans ce groupe.</p></div>'; continue; }
+    if ($ex) {
+      $c = $ex['content'] ?? []; $w = $c['writing'][0] ?? null; $sp = $c['speaking'][0] ?? null;
+      $out .= '<details open><summary><b>Les exercices du jour</b> · niveau ' . h($ex['level'] ?? '') . ($ex['lesson'] ? ' · ' . h($ex['lesson']) : '') . '</summary><div class="exo">';
+      if (!empty($ex['is_wednesday']) && !empty($ex['listening'])) {
+        $L = $ex['listening'];
+        $out .= '<p><b>🎧 Listening : ' . h($L['title']) . '</b>' . ($L['drive_id'] ? ' · <a target="_blank" rel="noopener" href="https://drive.google.com/file/d/' . h($L['drive_id']) . '/view">écouter l\'audio</a>' : '') . '</p><ol>';
+        foreach ($L['questions'] ?? [] as $q) $out .= '<li>' . h($q['q']) . ' <span class="ok">→ ' . h((string)($q['a'] ?? '')) . '</span></li>';
+        $out .= '</ol><p class="muted">+ un résumé de 3 à 4 phrases de l\'audio.</p>';
+      } elseif ($w) $out .= '<p><b>✍️ Writing : ' . h($w['title'] ?? '') . '</b><br>' . nl2br(h(trim(($w['description'] ?? '') . "\n" . ($w['instructions'] ?? '')))) . '</p>';
+      if ($sp) { $out .= '<p><b>🎙️ Speaking : ' . h($sp['title'] ?? '') . '</b><br>' . nl2br(h(trim(($sp['description'] ?? '') . "\n" . ($sp['instructions'] ?? '')))) . '</p>'; if (!empty($sp['questions'])) { $out .= '<ul>'; foreach ($sp['questions'] as $q) $out .= '<li>' . h($q) . '</li>'; $out .= '</ul>'; } }
+      $out .= '</div></details>';
+    } else $out .= '<p class="muted">Pas d\'exercice ce jour-là pour ce groupe.</p>';
+
+    $done = 0; $tot = 0; $list = '';
+    foreach ($mine as $x) {
+      $s = $x['devoirs_token'] ? ($by[$x['devoirs_token']] ?? null) : null;
+      if (!$x['devoirs_token']) { $list .= '<div class="et"><b>' . h($x['name']) . '</b> <span class="pill g">Pas de devoirs en ligne</span></div>'; continue; }
+      if ($x['suspended']) { $list .= '<div class="et"><b>' . h($x['name']) . '</b> <span class="pill r">⏸️ Suspendu</span></div>'; continue; }
+      if (empty($s['exercise'])) { $list .= '<div class="et"><b>' . h($x['name']) . '</b> <span class="pill g">Pas d\'exercice ce jour</span></div>'; continue; }
+      $tot++; $sub = $s['submission'] ?? null;
+      if (!$sub) { $list .= '<div class="et"><b>' . h($x['name']) . '</b> <span class="pill r">❌ Pas rendu</span></div>'; continue; }
+      $done++; $fb = $sub['feedback'] ?? null;
+      $hr = date('d/m à H:i', strtotime($sub['submitted_at']) + 0);
+      $list .= '<details class="et"><summary><b>' . h($x['name']) . '</b> <span class="pill v">✅ Rendu le ' . h($hr) . '</span> ' . ($fb ? '<span class="pill v">Correction prête</span>' : '<span class="pill o">Correction en cours</span>') . (!empty($sub['listening']) ? ' <span class="pill g">🎧 ' . (int)$sub['listening']['score'] . '/' . (int)$sub['listening']['total'] . '</span>' : '') . '</summary><div class="exo">';
+      $list .= '<p><b>Son texte</b></p><p class="texte">' . nl2br(h((string)$sub['writing_answer'])) . '</p>';
+      if (!empty($sub['audio']) && str_starts_with((string)$sub['audio'], 'https://')) $list .= '<p><b>Son enregistrement</b></p><audio controls preload="none" src="' . h($sub['audio']) . '"></audio>';
+      if ($fb) {
+        $W = $fb['writing'] ?? []; $S = $fb['speaking'] ?? [];
+        $list .= '<p><b>✍️ Correction du writing</b>' . (!empty($W['focus']) ? ' · <span class="muted">Points : ' . h(implode(', ', (array)$W['focus'])) . '</span>' : '') . '</p>';
+        if (($W['status'] ?? '') !== 'assessed') $list .= '<p class="muted">' . h((string)($W['reason'] ?? 'Non évalué.')) . '</p>';
+        foreach ($W['corrections'] ?? [] as $k) $list .= '<div class="corr"><span class="barre">' . h((string)($k['original'] ?? '')) . '</span> → <b class="ok">' . h(seg_text($k['corrected_segments'] ?? [])) . '</b><br><small>' . h(seg_text($k['rule_segments'] ?? [])) . '</small></div>';
+        if (($W['status'] ?? '') === 'assessed' && empty($W['corrections'])) $list .= '<p class="ok">Aucune erreur relevée.</p>';
+        if (!empty($W['final_comment'])) $list .= '<p><i>' . h($W['final_comment']) . '</i></p>';
+        $list .= '<p><b>🎙️ Speaking</b></p>';
+        if (($S['status'] ?? '') !== 'assessed') $list .= '<p class="muted">' . h((string)($S['reason'] ?? 'Non évalué.')) . '</p>';
+        foreach ($S['pronunciation_corrections'] ?? [] as $k) if (is_array($k)) $list .= '<div class="corr"><b>' . h((string)($k['word_or_expression'] ?? '')) . '</b>' . (!empty($k['target_ipa']) ? ' <span class="muted">/' . h(trim((string)$k['target_ipa'], '/')) . '/</span>' : '') . (!empty($k['observed_difficulty']) ? '<br><small>' . h((string)$k['observed_difficulty']) . '</small>' : '') . '</div>';
+        if (!empty($S['final_comment'])) $list .= '<p><i>' . h($S['final_comment']) . '</i></p>';
+      } else $list .= '<p class="muted">La correction automatique arrive en général en quelques minutes à quelques heures.</p>';
+      $list .= '</div></details>';
+    }
+    $out .= '<p style="margin:12px 0 6px"><b>Rendus : ' . $done . ' / ' . $tot . '</b></p>' . $list . '</div>';
+  }
+  return $out . '<style>.exo{padding:8px 4px 4px}.exo ol,.exo ul{margin:4px 0 8px;padding-left:22px}.ok{color:var(--vert,#0A7A3D);font-weight:600}.barre{text-decoration:line-through;color:#B3261E}.et{border-top:1px solid #E1E6F5;padding:8px 0}.et summary{cursor:pointer}.corr{background:#F6F8FE;border-left:4px solid var(--bleu,#1E3A8A);padding:6px 10px;margin:6px 0;border-radius:4px}.texte{background:#FAFAFA;padding:8px 10px;border-radius:6px}audio{width:100%}</style>';
+}

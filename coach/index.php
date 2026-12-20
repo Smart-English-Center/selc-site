@@ -48,8 +48,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   }
 }
 
-page_head('Rapport de séance');
+$view = ($_GET['v'] ?? '') === 'devoirs' ? 'devoirs' : 'rapports';
+page_head($view === 'devoirs' ? 'Devoirs de mes groupes' : 'Rapport de séance');
 echo '<h1>Bonjour ' . h($coach['name']) . '</h1>';
+echo '<p class="tabs"><a class="' . ($view === 'rapports' ? 'on' : '') . '" href="?t=' . h($t) . '">📝 Rapports de séance</a> <a class="' . ($view === 'devoirs' ? 'on' : '') . '" href="?t=' . h($t) . '&amp;v=devoirs">📚 Devoirs de mes groupes</a></p>';
+if ($view === 'devoirs') {
+  @set_time_limit(60);
+  $dd = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['d'] ?? '')) ? $_GET['d'] : '';
+  echo staff_devoirs($pdo, $groups, $dd, fn($p) => '?t=' . $t . '&v=devoirs&d=' . ($p['d'] ?? ''));
+  page_foot(); exit;
+}
 if ($msg) echo '<div class="flash">' . h($msg) . '</div>';
 if ($err) echo '<div class="err">' . h($err) . '</div>';
 

@@ -209,7 +209,7 @@ echo '<nav class="tabs">';
 $nNew = (int)$pdo->query("SELECT COUNT(*) FROM inscriptions WHERE status='nouveau'")->fetchColumn();
 $nT = (int)$pdo->query("SELECT COUNT(*) FROM test_invites WHERE status='rendu'")->fetchColumn();
 $nP = (int)$pdo->query("SELECT COUNT(*) FROM prospects WHERE status='à contacter'")->fetchColumn();
-foreach (['bord' => 'Tableau de bord', 'prospects' => 'Prospects' . ($nP ? " ($nP)" : ''), 'inscriptions' => 'Inscriptions' . ($nNew ? " ($nNew)" : ''), 'tests' => 'Tests' . ($nT ? " ($nT)" : ''), 'rapports' => 'Rapports', 'groupes' => 'Groupes', 'etudiants' => 'Étudiants', 'paiements' => 'Paiements', 'coachs' => 'Coachs'] as $k => $l)
+foreach (['bord' => 'Tableau de bord', 'prospects' => 'Prospects' . ($nP ? " ($nP)" : ''), 'inscriptions' => 'Inscriptions' . ($nNew ? " ($nNew)" : ''), 'tests' => 'Tests' . ($nT ? " ($nT)" : ''), 'rapports' => 'Rapports', 'groupes' => 'Groupes', 'etudiants' => 'Étudiants', 'devoirs' => 'Devoirs', 'paiements' => 'Paiements', 'coachs' => 'Coachs'] as $k => $l)
   echo '<a class="' . ($tab === $k ? 'on' : '') . '" href="' . h($u(['tab' => $k])) . '">' . $l . '</a>';
 echo '</nav>';
 if ($msg) echo '<div class="flash">' . h($msg) . '</div>';
@@ -430,6 +430,19 @@ if ($tab === 'groupes') {
 }
 
 // ---------- Étudiants ----------
+// ---------- Devoirs (suivi de tous les groupes) ----------
+if ($tab === 'devoirs') {
+  @set_time_limit(90);
+  $all = []; foreach ($groups as $g) if ($g['active']) $all[$g['id']] = $g;
+  $gsel = (int)($_GET['g'] ?? 0);
+  echo '<p style="display:flex;flex-wrap:wrap;gap:6px"><a class="btn petit' . ($gsel ? ' clair' : '') . '" href="' . h($u(['tab' => 'devoirs'])) . '">Tous les groupes</a>';
+  foreach ($all as $g) echo '<a class="btn petit' . ($gsel === (int)$g['id'] ? '' : ' clair') . '" href="' . h($u(['tab' => 'devoirs', 'g' => $g['id']])) . '">' . h($g['name']) . ' · ' . h($coachName[$g['coach_id']] ?? '—') . '</a>';
+  echo '</p>';
+  $sel = $gsel && isset($all[$gsel]) ? [$gsel => $all[$gsel]] : $all;
+  $dd = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['d'] ?? '')) ? $_GET['d'] : '';
+  echo staff_devoirs($pdo, $sel, $dd, fn($p) => $u(['tab' => 'devoirs', 'g' => $gsel ?: null, 'd' => $p['d'] ?? '']));
+}
+
 // ---------- Paiements (comptabilité) ----------
 if ($tab === 'paiements') {
   $F = fn($n) => number_format((int)$n, 0, ',', ' ') . ' F';
