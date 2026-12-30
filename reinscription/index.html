@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Réinscription · Vague de janvier 2027 | Smart English Learning Center</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="../assets/logo.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css?v=20261230">
+<style>
+.reinsc{min-height:100vh;padding:28px 16px 48px}
+.reinsc h1{font-family:'Barlow Condensed',sans-serif;text-transform:uppercase;font-size:40px;line-height:1.05;text-align:center;margin:18px 0 8px;color:#fff}
+.reinsc .marque-c{display:flex;align-items:center;justify-content:center;gap:10px;color:#fff}
+.reinsc .marque-c img{width:48px;height:48px;border-radius:50%;background:#fff}
+.reinsc .marque-c b{display:block;font-size:16px}.reinsc .marque-c span{font-size:13px;opacity:.85}
+.resa textarea{font:inherit;font-size:16px;padding:12px 14px;border:2px solid #CBD3EA;border-radius:6px;min-height:80px;resize:vertical}
+.resa .aide-champ{font-size:13px;color:var(--txt2);margin:0}
+</style>
+</head>
+<body>
+<main class="reinsc appel">
+<div class="marque-c"><img src="../assets/logo.jpg" alt="Logo SELC"><div><b>Smart English Learning Center</b><span>by Coach Olivier</span></div></div>
+<h1>Réinscription · Vague de janvier 2027</h1>
+<p class="resa-intro">Tu continues avec nous ? Bravo ! 🎉 Remplis ce formulaire en 1 minute. Coach Olivier valide ton niveau et ton groupe, puis tes exercices arrivent sur WhatsApp.</p>
+
+<form class="resa" id="resa" novalidate>
+<div class="champ"><label for="r-nom">Nom et prénom *</label><input id="r-nom" autocomplete="name" required></div>
+<div class="champ"><label for="r-wa">Numéro WhatsApp *</label>
+<div class="tel"><select id="r-ind" aria-label="Indicatif du pays"><option value="225">🇨🇮 +225</option><option value="221">🇸🇳 +221</option><option value="223">🇲🇱 +223</option><option value="226">🇧🇫 +226</option><option value="224">🇬🇳 +224</option><option value="">Autre</option></select><input id="r-wa" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="07 00 00 00 00" required></div></div>
+<div class="champ"><label for="r-mail">E-mail *</label><input id="r-mail" type="email" autocomplete="email" required><p class="aide-champ">Mets l'e-mail que tu utilisais déjà pour tes devoirs : tu gardes ton historique.</p></div>
+<div class="champ"><label for="r-niv">Le niveau que tu vas commencer *</label>
+<select id="r-niv" required><option value="">Choisis…</option><option value="A1">A1</option><option value="A2">A2</option><option value="B1">B1</option><option value="B2">B2</option><option value="C1">C1</option><option value="?">Je ne sais pas encore</option></select>
+<p class="aide-champ">C'est le niveau obtenu à ton test de fin de niveau. Coach Olivier le confirme.</p></div>
+<div class="champ"><label for="r-cr">Ton groupe / tes jours de cours *</label>
+<select id="r-cr" required><option value="">Choisis…</option><option>Groupe Semaine A (lun · mer · ven)</option><option>Groupe Semaine B (mar · jeu · sam)</option><option>Groupe Week-end</option><option>Coaching individuel</option><option>Je ne sais pas encore</option></select></div>
+<div class="champ"><label for="r-coach">Ton coach actuel <span style="font-weight:400">(facultatif)</span></label><input id="r-coach" placeholder="Ex. Coach Olivier"></div>
+<div class="champ"><label for="r-msg">Un message pour Coach Olivier <span style="font-weight:400">(facultatif)</span></label><textarea id="r-msg" maxlength="500" placeholder="Ex. je préfère les cours du soir…"></textarea></div>
+<input type="text" id="r-site" tabindex="-1" autocomplete="off" class="piege" aria-hidden="true">
+<p class="erreur" id="r-err" role="alert"></p>
+<button class="btn btn-rouge" type="submit" id="r-go">Je me réinscris</button>
+<p class="aide">Aucun paiement ici. Les modalités se confirment avec Coach Olivier sur WhatsApp.</p>
+</form>
+<div class="resa resa-ok" id="resa-ok" hidden>
+<h3 id="r-merci">Merci !</h3>
+<p>Ta réinscription est bien reçue. Coach Olivier valide ton niveau et ton groupe. Ensuite, tes exercices arrivent directement sur WhatsApp.</p>
+<p class="aide">On se retrouve en janvier 💪</p>
+</div>
+<p style="text-align:center;margin-top:18px"><a class="lien-clair" href="https://wa.me/2250153231090?text=Bonjour%20Coach%20Olivier%2C%20j%27ai%20une%20question%20sur%20ma%20r%C3%A9inscription." target="_blank" rel="noopener">Une question ? Écris à Coach Olivier sur WhatsApp</a></p>
+</main>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var TEL={"225":10,"221":9,"223":8,"226":8,"224":9};
+$("resa").addEventListener("submit",function(e){
+ e.preventDefault();
+ var nom=$("r-nom").value.trim(),ind=$("r-ind").value,num=$("r-wa").value.replace(/\D/g,""),mail=$("r-mail").value.trim(),niv=$("r-niv").value,cr=$("r-cr").value;
+ if(ind&&num.length===TEL[ind]+1&&num[0]==="0"&&ind!=="225")num=num.slice(1);
+ var err="";
+ if(nom.length<2)err="Écris ton nom et ton prénom.";
+ else if(ind?num.length!==TEL[ind]:(num.length<8||num.length>15))err=ind?"Vérifie ton numéro WhatsApp ("+TEL[ind]+" chiffres).":"Écris ton numéro complet avec l'indicatif du pays.";
+ else if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail))err="Vérifie ton e-mail.";
+ else if(!niv)err="Choisis le niveau que tu vas commencer.";
+ else if(!cr)err="Choisis ton groupe ou tes jours de cours.";
+ $("r-err").textContent=err;if(err)return;
+ var fd=new FormData();fd.append("nom",nom);fd.append("whatsapp",ind+num);fd.append("email",mail);fd.append("niveau",niv);fd.append("creneau",cr);fd.append("coach",$("r-coach").value.trim());fd.append("message",$("r-msg").value.trim());fd.append("site",$("r-site").value);
+ $("r-go").disabled=true;$("r-go").textContent="Envoi en cours…";
+ fetch("../api/reinscription.php",{method:"POST",body:fd}).then(function(r){return r.json().catch(function(){return{ok:false}})}).then(function(r){
+  if(r.ok){$("r-merci").textContent="Merci "+nom.split(/\s+/)[0]+" !";$("resa").hidden=true;$("resa-ok").hidden=false;window.scrollTo({top:0,behavior:"smooth"})}
+  else{$("r-err").textContent=r.err||"L'envoi n'a pas marché. Réessaie.";$("r-go").disabled=false;$("r-go").textContent="Je me réinscris"}
+ }).catch(function(){$("r-err").textContent="Pas de connexion. Vérifie ta connexion internet et réessaie.";$("r-go").disabled=false;$("r-go").textContent="Je me réinscris"});
+});
+})();
+</script>
+</body>
+</html>

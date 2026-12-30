@@ -93,6 +93,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       }
       $pdo->prepare("UPDATE inscriptions SET status='validé', final_level=?, student_id=?, note=?, updated_at=? WHERE id=?")->execute([$lvl, $sid, $s('note', 500), date('c'), $ins['id']]);
       $msg = $ins['name'] . ' validé(e) en ' . $lvl . ($gid ? ' et placé(e) dans ' . ($pdo->query('SELECT name FROM groups WHERE id=' . $gid)->fetchColumn() ?: 'le groupe') : ' (sans groupe pour l\'instant)') . '.';
+      $start = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_POST['start'] ?? '')) ? $_POST['start'] : '';
+      if (!empty($_POST['activer']) && $start) {
+        if (!$ins['email']) $msg .= ' ⚠️ Pas d\'e-mail : impossible d\'activer les exercices.';
+        else {
+          $r = devoirs_call(['a' => 'enroll', 'name' => $ins['name'], 'email' => $ins['email'], 'whatsapp' => $ins['whatsapp'], 'country' => (string)$ins['country'], 'level' => $lvl === 'A0' ? 'A1' : $lvl, 'start' => $start]);
+          if (!empty($r['ok'])) { $pdo->prepare('UPDATE inscriptions SET devoirs_token=?, devoirs_start=?, devoirs_error=NULL WHERE id=?')->execute([$r['token'], $start, $ins['id']]); $msg .= ' 📲 Exercices WhatsApp activés dès le ' . date('d/m/Y', strtotime($start)) . '.'; }
+          else { $pdo->prepare('UPDATE inscriptions SET devoirs_error=? WHERE id=?')->execute([mb_substr((string)($r['err'] ?? 'erreur'), 0, 300), $ins['id']]); $msg .= ' ⚠️ Activation des exercices impossible : ' . ($r['err'] ?? 'erreur'); }
+        }
+      }
     } else $msg = 'Choisis le niveau final.';
     $tab = 'inscriptions';
   } elseif ($a === 'devoirs_secret' && preg_match('/^[a-f0-9]{48}$/', (string)($_POST['secret'] ?? ''))) {
@@ -334,6 +343,8 @@ if ($tab === 'inscriptions') {
   $show = ($_GET['voir'] ?? '') === 'tout';
   $rows = $pdo->query("SELECT * FROM inscriptions " . ($show ? '' : "WHERE status='nouveau' ") . "ORDER BY CASE status WHEN 'nouveau' THEN 0 WHEN 'validé' THEN 1 ELSE 2 END, created_at DESC LIMIT 200")->fetchAll();
   echo '<p>' . ($show ? '<a class="btn petit clair" href="' . h($u(['tab' => 'inscriptions'])) . '">Voir seulement les nouvelles</a>' : '<a class="btn petit clair" href="' . h($u(['tab' => 'inscriptions', 'voir' => 'tout'])) . '">Voir aussi les validées et archivées</a>') . '</p>';
+  $reMsg = "Bonjour ! 🎉 La vague de janvier 2027 arrive. Pour continuer avec nous, réinscris-toi en 1 minute ici : https://smartenglishlearningcenter.com/reinscription/ — Coach Olivier valide ton niveau et ton groupe, puis tes exercices arrivent sur WhatsApp. Smart English Learning Center · by Coach Olivier";
+  echo '<div class="card" style="padding:14px 18px"><b>♻️ Lien de réinscription des anciens :</b> <code>https://smartenglishlearningcenter.com/reinscription/</code> · <a target="_blank" rel="noopener" href="https://wa.me/?text=' . rawurlencode($reMsg) . '">Partager sur WhatsApp</a></div>';
   if (!setting('devoirs_secret')) echo '<div class="card"><form method="post" action="' . h($u(['tab' => 'inscriptions'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="devoirs_secret"><label>Clé de liaison des devoirs (installation)</label><input type="text" name="secret" autocomplete="off"><p><button class="btn petit" type="submit">Enregistrer</button></p></form></div>';
   $gopts = '<option value="">— Choisis —</option>'; foreach ($groups as $g) if ($g['active']) $gopts .= '<option value="' . (int)$g['id'] . '">' . h($g['name']) . ($g['starts_on'] ? ' (début ' . h(date('d/m', strtotime($g['starts_on']))) . ')' : '') . '</option>';
   echo '<details class="card"' . (($_GET['ancien'] ?? '') ? ' open' : '') . '><summary style="cursor:pointer"><b>➕ Ajouter un ancien apprenant</b> <span class="muted">(sans test : il passe directement au niveau que tu choisis)</span></summary>';
@@ -346,21 +357,27 @@ if ($tab === 'inscriptions') {
   echo '<div><label>Début des exercices <small class="muted">(vide = date de début du groupe)</small></label><input type="date" name="start"></div>';
   echo '<div><label>Montant total de sa formule <small class="muted">(facultatif)</small></label><input type="text" inputmode="numeric" name="fee_total" placeholder="ex. 150000"></div>';
   echo '</div><p><button class="btn" type="submit">Inscrire et activer ses exercices WhatsApp</button></p><p class="muted">Il apparaît dans son groupe (présences, paiements, suivi des devoirs) et reçoit ses exercices par WhatsApp à partir de la date de début. La première semaine est la semaine de présentation, puis la Leçon 1.</p></form></details>';
-  if (!$rows) echo '<div class="card"><p class="muted">Aucune nouvelle inscription. Le lien à partager : <code>https://smartenglishlearningcenter.com/test-de-niveau/</code></p></div>';
+  if (!$rows) echo '<div class="card"><p class="muted">Aucune nouvelle inscription. Liens à partager : nouveaux → <code>https://smartenglishlearningcenter.com/test-de-niveau/</code> · anciens → <code>https://smartenglishlearningcenter.com/reinscription/</code></p></div>';
   foreach ($rows as $r) {
     $pillc = $r['status'] === 'nouveau' ? 'r' : ($r['status'] === 'validé' ? 'v' : 'g');
-    echo '<div class="card"><h2 style="margin-top:0">' . h($r['name']) . ' <span class="pill ' . $pillc . '">' . h(ucfirst($r['status'])) . '</span></h2>';
+    $re = str_starts_with((string)$r['offer'], 'Réinscription');
+    echo '<div class="card"><h2 style="margin-top:0">' . h($r['name']) . ' <span class="pill ' . $pillc . '">' . h(ucfirst($r['status'])) . '</span>' . ($re ? ' <span class="pill o">♻️ Ancien apprenant</span>' : '') . '</h2>';
     echo '<p style="margin:0 0 8px">📱 <a href="https://wa.me/' . h($r['whatsapp']) . '" target="_blank" rel="noopener">+' . h($r['whatsapp']) . '</a> · ✉️ ' . h($r['email']) . ' · 📍 ' . h($r['city'] . ', ' . $r['country']) . '<br>Formule : <b>' . h($r['offer']) . '</b> · Inscrit le ' . h(date('d/m/Y H:i', strtotime($r['created_at']))) . '</p>';
-    echo '<p style="margin:0 0 8px">Questionnaire : <b>' . ($r['score'] === null ? 'non fait' : (int)$r['score'] . ' / 30') . '</b> · Niveau suggéré : <b>' . h($r['suggested_level']) . '</b>' . ($r['final_level'] ? ' · Niveau final : <b class="ok">' . h($r['final_level']) . '</b>' : '') . '</p>';
-    if ($r['audio_file']) echo '<p style="margin:0 0 8px">🎙️ Enregistrement oral' . ($r['audio_seconds'] ? ' (' . floor($r['audio_seconds'] / 60) . ' min ' . ($r['audio_seconds'] % 60) . ' s)' : '') . ' :</p><audio controls preload="none" style="width:100%" src="' . h($u(['audio' => $r['id']])) . '"></audio>';
+    if ($re) echo '<p style="margin:0 0 8px">Niveau qu\'il va commencer (selon lui) : <b>' . h($r['suggested_level'] ?: 'ne sait pas') . '</b>' . ($r['final_level'] ? ' · Niveau validé : <b class="ok">' . h($r['final_level']) . '</b>' : '') . ($r['note'] ? '<br><i>' . h($r['note']) . '</i>' : '') . '</p>';
+    else echo '<p style="margin:0 0 8px">Questionnaire : <b>' . ($r['score'] === null ? 'non fait' : (int)$r['score'] . ' / 30') . '</b> · Niveau suggéré : <b>' . h($r['suggested_level']) . '</b>' . ($r['final_level'] ? ' · Niveau final : <b class="ok">' . h($r['final_level']) . '</b>' : '') . '</p>';
+    if ($re) {} elseif ($r['audio_file']) echo '<p style="margin:0 0 8px">🎙️ Enregistrement oral' . ($r['audio_seconds'] ? ' (' . floor($r['audio_seconds'] / 60) . ' min ' . ($r['audio_seconds'] % 60) . ' s)' : '') . ' :</p><audio controls preload="none" style="width:100%" src="' . h($u(['audio' => $r['id']])) . '"></audio>';
     else echo '<p class="muted">Pas d\'enregistrement oral.</p>';
     echo '<form method="post" action="' . h($u(['tab' => 'inscriptions'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="insc_valider"><input type="hidden" name="id" value="' . (int)$r['id'] . '"><div class="row">';
     echo '<div><label>Niveau final *</label><select name="final_level" required><option value="">—</option>';
-    foreach (['A0', 'A1', 'A2', 'B1', 'B2', 'C1'] as $l) echo '<option' . ($r['final_level'] === $l ? ' selected' : '') . '>' . $l . '</option>';
+    $preL = $r['final_level'] ?: ($re ? (string)$r['suggested_level'] : '');
+    foreach (['A0', 'A1', 'A2', 'B1', 'B2', 'C1'] as $l) echo '<option' . ($preL === $l ? ' selected' : '') . '>' . $l . '</option>';
     echo '</select></div><div><label>Groupe</label><select name="group_id"><option value="">— plus tard —</option>';
     $cur = $r['student_id'] ? (int)$pdo->query('SELECT group_id FROM students WHERE id=' . (int)$r['student_id'])->fetchColumn() : 0;
     foreach ($groups as $g) if ($g['active']) echo '<option value="' . (int)$g['id'] . '"' . ($cur === (int)$g['id'] ? ' selected' : '') . '>' . h($g['name']) . '</option>';
-    echo '</select></div></div><label>Note (privée)</label><input type="text" name="note" maxlength="500" value="' . h($r['note']) . '" placeholder="Ex. bonne aisance, grammaire fragile">';
+    $defStart = $r['devoirs_start'] ?: max(date('Y-m-d', strtotime('+1 day')), '2027-01-06');
+    echo '</select></div><div><label>Début des exercices WhatsApp</label><input type="date" name="start" value="' . h($defStart) . '"></div></div>';
+    echo '<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin:6px 0"><input type="checkbox" name="activer" value="1"' . ($r['devoirs_token'] ? '' : ' checked') . ' style="width:auto"> ' . ($r['devoirs_token'] ? 'Réactiver / mettre à jour ses exercices WhatsApp (déjà actifs)' : 'Activer ses exercices WhatsApp en même temps') . '</label>';
+    echo '<label>Note (privée)</label><input type="text" name="note" maxlength="500" value="' . h($r['note']) . '" placeholder="Ex. bonne aisance, grammaire fragile">';
     echo '<p><button class="btn rouge" type="submit">' . ($r['status'] === 'validé' ? 'Mettre à jour' : 'Valider') . '</button></p></form>';
     if ($r['status'] === 'validé') {
       echo '<div style="background:var(--gris);padding:12px;margin:8px 0"><b>📲 Devoirs par WhatsApp</b>';
