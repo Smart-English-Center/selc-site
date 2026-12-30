@@ -44,7 +44,7 @@ SQL);
   foreach (['coach_token' => 'TEXT', 'speaking_comment' => 'TEXT'] as $c => $t)
     if (!in_array($c, $tcols, true)) try { $pdo->exec("ALTER TABLE test_invites ADD COLUMN $c $t"); } catch (Throwable $e) {}
   $scols = array_column($pdo->query('PRAGMA table_info(students)')->fetchAll(), 'name');
-  foreach (['fee_total' => 'INTEGER', 'fee_note' => 'TEXT', 'suspended' => 'INTEGER NOT NULL DEFAULT 0', 'suspended_at' => 'TEXT'] as $c => $t)
+  foreach (['fee_total' => 'INTEGER', 'fee_note' => 'TEXT', 'suspended' => 'INTEGER NOT NULL DEFAULT 0', 'suspended_at' => 'TEXT', 'fee_monthly' => 'INTEGER', 'fee_insc' => 'INTEGER', 'fee_months' => 'INTEGER', 'fee_start' => 'TEXT'] as $c => $t)
     if (!in_array($c, $scols, true)) try { $pdo->exec("ALTER TABLE students ADD COLUMN $c $t"); } catch (Throwable $e) {}
   $pdo->exec("CREATE TABLE IF NOT EXISTS payments (id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL REFERENCES students(id), paid_on TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS coach_payments (id INTEGER PRIMARY KEY, coach_id INTEGER NOT NULL REFERENCES coaches(id), paid_on TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL, label TEXT, created_at TEXT NOT NULL);");
@@ -246,4 +246,42 @@ function staff_devoirs(PDO $pdo, array $groups, string $date, callable $url): st
     $out .= '<p style="margin:12px 0 6px"><b>Rendus : ' . $done . ' / ' . $tot . '</b></p>' . $list . '</div>';
   }
   return $out . '<style>.exo{padding:8px 4px 4px}.exo ol,.exo ul{margin:4px 0 8px;padding-left:22px}.ok{color:var(--vert,#0A7A3D);font-weight:600}.barre{text-decoration:line-through;color:#B3261E}.et{border-top:1px solid #E1E6F5;padding:8px 0}.et summary{cursor:pointer}.corr{background:#F6F8FE;border-left:4px solid var(--bleu,#1E3A8A);padding:6px 10px;margin:6px 0;border-radius:4px}.texte{background:#FAFAFA;padding:8px 10px;border-radius:6px}audio{width:100%}</style>';
+}
+
+// ---------- Paiements : mensualités ----------
+/** Mensualité par défaut selon la formule choisie sur le site (tarifs affichés). */
+function offer_monthly(?string $offer): ?int {
+  $o = mb_strtolower((string)$offer);
+  if (str_contains($o, 'réinscription') || str_contains($o, 'ancien')) return null;
+  if (str_contains($o, 'coaching')) return 60000;
+  if (str_contains($o, 'week')) return 20000;
+  if (str_contains($o, 'semaine a') || str_contains($o, 'semaine b')) return 30000;
+  return null;
+}
+/** Calcul : total de la formule, dû à ce jour (inscription + mois commencés), payé, retard. */
+function fee_info(array $st): array {
+  $paid = (int)($st['paid'] ?? 0);
+  if ($st['fee_monthly'] !== null && $st['fee_monthly'] !== '') {
+    $m = (int)$st['fee_monthly']; $ins = (int)($st['fee_insc'] ?? 0); $n = max(1, (int)($st['fee_months'] ?: 6));
+    $started = 1;
+    if (!empty($st['fee_start'])) { $a = new DateTime(substr($st['fee_start'], 0, 10)); $b = new DateTime(date('Y-m-d'));
+      if ($b >= $a) { $d = $a->diff($b); $started = $d->y * 12 + $d->m + 1; } }
+    $total = $ins + $m * $n; $due = $ins + $m * min($n, max(1, $started));
+    return ['set' => true, 'monthly' => $m, 'insc' => $ins, 'months' => $n, 'total' => $total, 'due' => $due, 'paid' => $paid, 'late' => max(0, $due - $paid), 'rest' => max(0, $total - $paid)];
+  }
+  if ($st['fee_total'] !== null && $st['fee_total'] !== '') { $t = (int)$st['fee_total']; return ['set' => true, 'monthly' => null, 'insc' => 0, 'months' => null, 'total' => $t, 'due' => $t, 'paid' => $paid, 'late' => max(0, $t - $paid), 'rest' => max(0, $t - $paid)]; }
+  return ['set' => false, 'monthly' => null, 'insc' => 0, 'months' => null, 'total' => 0, 'due' => 0, 'paid' => $paid, 'late' => 0, 'rest' => 0];
+}
+/** Champs du formulaire « tarif » (validation d'inscription, ajout d'un ancien). */
+function fee_fields(?int $monthly, ?int $insc): string {
+  return '<div><label>Mensualité (F CFA / mois)</label><input type="text" inputmode="numeric" name="fee_monthly" list="mensualites" value="' . ($monthly ? (int)$monthly : '') . '" placeholder="ex. 25000"><datalist id="mensualites"><option value="20000"><option value="25000"><option value="30000"><option value="40000"><option value="50000"><option value="60000"></datalist></div>'
+    . '<div><label>Frais d\'inscription (F CFA)</label><input type="text" inputmode="numeric" name="fee_insc" value="' . ($insc !== null ? (int)$insc : '') . '" placeholder="0"></div>'
+    . '<div><label>Durée (mois)</label><input type="number" name="fee_months" value="6" min="1" max="24" style="width:90px"></div>';
+}
+/** Enregistre le tarif d'un étudiant à partir d'un formulaire. */
+function fee_save_from_post(PDO $pdo, int $sid, ?string $start): void {
+  $num = fn($k) => ($v = preg_replace('/\D/', '', (string)($_POST[$k] ?? ''))) === '' ? null : (int)$v;
+  $m = $num('fee_monthly'); if ($m === null) return;
+  $pdo->prepare('UPDATE students SET fee_monthly=?, fee_insc=?, fee_months=?, fee_start=COALESCE(?, fee_start) WHERE id=?')
+    ->execute([$m, $num('fee_insc') ?? 0, max(1, min(24, $num('fee_months') ?? 6)), $start ?: null, $sid]);
 }

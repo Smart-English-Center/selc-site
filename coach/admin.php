@@ -70,7 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if (!$sid) { $q = $pdo->prepare('SELECT id FROM students WHERE inscription_id=? OR replace(replace(whatsapp,"+","")," ","")=? LIMIT 1'); $q->execute([$iid, $wa]); $sid = (int)$q->fetchColumn(); }
       if ($sid) $pdo->prepare('UPDATE students SET name=?, whatsapp=?, email=?, level=?, group_id=?, active=1, inscription_id=? WHERE id=?')->execute([$name, '+' . $wa, $email, $lvl, $gid, $iid, $sid]);
       else { $pdo->prepare('INSERT INTO students(name, whatsapp, email, level, group_id, inscription_id) VALUES(?,?,?,?,?,?)')->execute([$name, '+' . $wa, $email, $lvl, $gid, $iid]); $sid = (int)$pdo->lastInsertId(); }
-      if ($s('fee_total') !== '') $pdo->prepare('UPDATE students SET fee_total=? WHERE id=?')->execute([(int)preg_replace('/\D/', '', $s('fee_total')), $sid]);
+      fee_save_from_post($pdo, $sid, $start);
       $pdo->prepare('UPDATE inscriptions SET student_id=? WHERE id=?')->execute([$sid, $iid]);
       $r = devoirs_call(['a' => 'enroll', 'name' => $name, 'email' => $email, 'whatsapp' => $wa, 'country' => '', 'level' => $lvl, 'start' => $start]);
       if (!empty($r['ok'])) {
@@ -102,6 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           else { $pdo->prepare('UPDATE inscriptions SET devoirs_error=? WHERE id=?')->execute([mb_substr((string)($r['err'] ?? 'erreur'), 0, 300), $ins['id']]); $msg .= ' ⚠️ Activation des exercices impossible : ' . ($r['err'] ?? 'erreur'); }
         }
       }
+      fee_save_from_post($pdo, $sid, $start ?: null);
     } else $msg = 'Choisis le niveau final.';
     $tab = 'inscriptions';
   } elseif ($a === 'devoirs_secret' && preg_match('/^[a-f0-9]{48}$/', (string)($_POST['secret'] ?? ''))) {
@@ -184,8 +185,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $tab = 'paiements';
   } elseif ($a === 'fee_save') {
-    $fee = $_POST['fee_total'] === '' ? null : max(0, (int)preg_replace('/\D/', '', (string)$_POST['fee_total']));
-    $pdo->prepare('UPDATE students SET fee_total=?, fee_note=? WHERE id=?')->execute([$fee, $s('fee_note', 200), (int)$_POST['id']]);
+    $sid0 = (int)$_POST['id'];
+    $st0 = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_POST['fee_start'] ?? '')) ? $_POST['fee_start'] : null;
+    if (preg_replace('/\D/', '', (string)($_POST['fee_monthly'] ?? '')) === '') $pdo->prepare('UPDATE students SET fee_monthly=NULL, fee_start=COALESCE(?, fee_start) WHERE id=?')->execute([$st0, $sid0]);
+    else fee_save_from_post($pdo, $sid0, $st0);
+    $pdo->prepare('UPDATE students SET fee_note=? WHERE id=?')->execute([$s('fee_note', 200), $sid0]);
     $msg = 'Montant enregistré.'; $tab = 'paiements';
   } elseif ($a === 'pay_add') {
     $amt = (int)preg_replace('/\D/', '', (string)($_POST['amount'] ?? ''));
@@ -355,7 +359,7 @@ if ($tab === 'inscriptions') {
   echo '<div><label>Niveau (nouveau niveau)</label><select name="level" required><option value="">—</option><option>A1</option><option>A2</option><option>B1</option><option>B2</option><option>C1</option></select></div>';
   echo '<div><label>Groupe</label><select name="group_id">' . $gopts . '</select></div>';
   echo '<div><label>Début des exercices <small class="muted">(vide = date de début du groupe)</small></label><input type="date" name="start"></div>';
-  echo '<div><label>Montant total de sa formule <small class="muted">(facultatif)</small></label><input type="text" inputmode="numeric" name="fee_total" placeholder="ex. 150000"></div>';
+  echo fee_fields(null, 0);
   echo '</div><p><button class="btn" type="submit">Inscrire et activer ses exercices WhatsApp</button></p><p class="muted">Il apparaît dans son groupe (présences, paiements, suivi des devoirs) et reçoit ses exercices par WhatsApp à partir de la date de début. La première semaine est la semaine de présentation, puis la Leçon 1.</p></form></details>';
   if (!$rows) echo '<div class="card"><p class="muted">Aucune nouvelle inscription. Liens à partager : nouveaux → <code>https://smartenglishlearningcenter.com/test-de-niveau/</code> · anciens → <code>https://smartenglishlearningcenter.com/reinscription/</code></p></div>';
   foreach ($rows as $r) {
@@ -375,7 +379,8 @@ if ($tab === 'inscriptions') {
     $cur = $r['student_id'] ? (int)$pdo->query('SELECT group_id FROM students WHERE id=' . (int)$r['student_id'])->fetchColumn() : 0;
     foreach ($groups as $g) if ($g['active']) echo '<option value="' . (int)$g['id'] . '"' . ($cur === (int)$g['id'] ? ' selected' : '') . '>' . h($g['name']) . '</option>';
     $defStart = $r['devoirs_start'] ?: max(date('Y-m-d', strtotime('+1 day')), '2027-01-06');
-    echo '</select></div><div><label>Début des exercices WhatsApp</label><input type="date" name="start" value="' . h($defStart) . '"></div></div>';
+    $stFee = $r['student_id'] ? $pdo->query('SELECT fee_monthly, fee_insc FROM students WHERE id=' . (int)$r['student_id'])->fetch() : null;
+    echo '</select></div><div><label>Début des cours / exercices</label><input type="date" name="start" value="' . h($defStart) . '"></div>' . fee_fields($stFee['fee_monthly'] ?? offer_monthly($r['offer']), $stFee ? (int)$stFee['fee_insc'] : ($re ? 0 : 10000)) . '</div>';
     echo '<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin:6px 0"><input type="checkbox" name="activer" value="1"' . ($r['devoirs_token'] ? '' : ' checked') . ' style="width:auto"> ' . ($r['devoirs_token'] ? 'Réactiver / mettre à jour ses exercices WhatsApp (déjà actifs)' : 'Activer ses exercices WhatsApp en même temps') . '</label>';
     echo '<label>Note (privée)</label><input type="text" name="note" maxlength="500" value="' . h($r['note']) . '" placeholder="Ex. bonne aisance, grammaire fragile">';
     echo '<p><button class="btn rouge" type="submit">' . ($r['status'] === 'validé' ? 'Mettre à jour' : 'Valider') . '</button></p></form>';
@@ -511,30 +516,31 @@ if ($tab === 'paiements') {
   $q = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM payments WHERE substr(paid_on,1,7)=?'); $q->execute([$mois]); $in = (int)$q->fetchColumn();
   $q = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM coach_payments WHERE month=?'); $q->execute([$mois]); $outc = (int)$q->fetchColumn();
   $studs = $pdo->query('SELECT s.*, (SELECT COALESCE(SUM(amount),0) FROM payments p WHERE p.student_id=s.id) AS paid FROM students s WHERE s.active=1 ORDER BY s.group_id, s.name')->fetchAll();
-  $reste = 0; foreach ($studs as $st) if ($st['fee_total'] !== null) $reste += max(0, $st['fee_total'] - $st['paid']);
+  $reste = 0; $retard = 0; foreach ($studs as $st) { $fi = fee_info($st); $reste += $fi['rest']; if (!$st['suspended']) $retard += $fi['late']; }
   echo '<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a class="btn petit clair" href="' . h($u(['tab' => 'paiements', 'mois' => $prev])) . '">← ' . h($moisFr($prev)) . '</a><b style="font-size:20px;text-transform:capitalize">' . h($moisFr($mois)) . '</b><a class="btn petit clair" href="' . h($u(['tab' => 'paiements', 'mois' => $next])) . '">' . h($moisFr($next)) . ' →</a> <a class="btn petit" href="' . h($u(['tab' => 'paiements', 'mois' => $mois, 'export' => 'csv'])) . '">⬇️ Exporter le mois (Excel)</a></p>';
-  echo '<div class="kpis"><div class="kpi"><b>' . $F($in) . '</b><span>Encaissé ce mois (étudiants)</span></div><div class="kpi"><b>' . $F($outc) . '</b><span>Payé aux coachs (' . h($moisFr($mois)) . ')</span></div><div class="kpi"><b' . ($in - $outc < 0 ? ' class="ko"' : '') . '>' . $F($in - $outc) . '</b><span>Reste du mois</span></div><div class="kpi"><b>' . $F($reste) . '</b><span>Reste à encaisser (tous)</span></div></div>';
+  echo '<div class="kpis"><div class="kpi"><b>' . $F($in) . '</b><span>Encaissé ce mois (étudiants)</span></div><div class="kpi"><b>' . $F($outc) . '</b><span>Payé aux coachs (' . h($moisFr($mois)) . ')</span></div><div class="kpi"><b' . ($in - $outc < 0 ? ' class="ko"' : '') . '>' . $F($in - $outc) . '</b><span>Reste du mois</span></div><div class="kpi"><b' . ($retard ? ' class="ko"' : '') . '>' . $F($retard) . '</b><span>En retard aujourd\'hui</span></div><div class="kpi"><b>' . $F($reste) . '</b><span>Reste à encaisser jusqu\'à la fin des formules</span></div></div>';
 
-  $late = array_filter($studs, fn($x) => $x['fee_total'] !== null && $x['fee_total'] - $x['paid'] > 0 && !$x['suspended']);
+  $late = array_filter($studs, fn($x) => fee_info($x)['late'] > 0 && !$x['suspended']);
   if ($late) {
-    echo '<div class="card"><h2>🔔 À relancer (' . count($late) . ')</h2><p class="muted">Étudiants actifs qui n\'ont pas tout payé. Le bouton ouvre WhatsApp avec un rappel prêt à envoyer.</p>';
-    foreach ($late as $x) { $pr = explode(' ', trim($x['name']))[0]; $rest = $x['fee_total'] - $x['paid'];
-      $txt = "Bonjour $pr, c'est Coach Olivier de Smart English Learning Center. Petit rappel : il reste " . number_format($rest, 0, ',', ' ') . " F CFA à régler pour ta formation. Merci de faire le paiement dès que possible pour continuer à recevoir tes cours et tes exercices. Bonne journée !";
-      echo '<p style="margin:6px 0">' . h($x['name']) . ' · reste <b class="ko">' . $F($rest) . '</b> ' . ($x['whatsapp'] ? '<a class="btn petit" target="_blank" rel="noopener" href="https://wa.me/' . h(preg_replace('/\D/', '', $x['whatsapp'])) . '?text=' . rawurlencode($txt) . '">💬 Relancer sur WhatsApp</a>' : '<span class="muted">(pas de WhatsApp)</span>') . '</p>'; }
+    echo '<div class="card"><h2>🔔 À relancer (' . count($late) . ')</h2><p class="muted">Étudiants actifs en retard (inscription + mois commencés non payés). Le bouton ouvre WhatsApp avec un rappel prêt à envoyer.</p>';
+    foreach ($late as $x) { $pr = explode(' ', trim($x['name']))[0]; $rest = fee_info($x)['late'];
+      $txt = "Bonjour $pr, c'est Coach Olivier de Smart English Learning Center. Petit rappel : il reste " . number_format($rest, 0, ',', ' ') . " F CFA à régler pour ta formation (mois en cours compris). Merci de faire le paiement dès que possible pour continuer à recevoir tes cours et tes exercices. Bonne journée !";
+      echo '<p style="margin:6px 0">' . h($x['name']) . ' · en retard de <b class="ko">' . $F($rest) . '</b> ' . ($x['whatsapp'] ? '<a class="btn petit" target="_blank" rel="noopener" href="https://wa.me/' . h(preg_replace('/\D/', '', $x['whatsapp'])) . '?text=' . rawurlencode($txt) . '">💬 Relancer sur WhatsApp</a>' : '<span class="muted">(pas de WhatsApp)</span>') . '</p>'; }
     echo '</div>';
   }
-  echo '<div class="card"><h2>👩‍🎓 Étudiants</h2><p class="muted">Mets le <b>montant total</b> que l\'étudiant doit payer (sa formule). Ajoute chaque paiement reçu : le reste se calcule tout seul. Les étudiants se gèrent dans l\'onglet Étudiants.</p><div class="scroll"><table><tr><th>Étudiant</th><th>Groupe</th><th>Montant total</th><th>Payé</th><th>Reste</th><th>Statut</th><th>Nouveau paiement</th></tr>';
+  echo '<datalist id="mensualites"><option value="20000"><option value="25000"><option value="30000"><option value="40000"><option value="50000"><option value="60000"></datalist>';
+  echo '<div class="card"><h2>👩‍🎓 Étudiants</h2><p class="muted">Pour chaque étudiant : sa <b>mensualité</b> (que tu fixes), les frais d\'inscription, la durée et le mois de début. Le système calcule ce qui est dû à ce jour (inscription + mois commencés) et le retard. Ajoute chaque paiement reçu.</p><div class="scroll"><table><tr><th>Étudiant</th><th>Groupe</th><th>Tarif</th><th>Payé</th><th>Dû à ce jour</th><th>Statut</th><th>Nouveau paiement</th></tr>';
   $hist = []; foreach ($pdo->query('SELECT * FROM payments ORDER BY paid_on DESC, id DESC') as $p) $hist[$p['student_id']][] = $p;
   foreach ($studs as $st) {
-    $fee = $st['fee_total']; $r = $fee === null ? null : max(0, $fee - $st['paid']);
+    $fi = fee_info($st);
     $pill = $st['suspended'] ? '<span class="pill r">⏸️ Suspendu</span> ' : '';
-    $pill .= $fee === null ? '<span class="pill g">Montant à fixer</span>' : ($r == 0 ? '<span class="pill v">✅ Payé</span>' : ($st['paid'] > 0 ? '<span class="pill o">Partiel</span>' : '<span class="pill r">Non payé</span>'));
+    $pill .= !$fi['set'] ? '<span class="pill g">Tarif à fixer</span>' : ($fi['rest'] == 0 ? '<span class="pill v">✅ Tout payé</span>' : ($fi['late'] == 0 ? '<span class="pill v">À jour</span>' : '<span class="pill r">En retard</span>'));
     $fid = 'fee' . (int)$st['id'];
     echo '<tr><td><b>' . h($st['name']) . '</b>';
     if (!empty($hist[$st['id']])) { echo '<details><summary class="muted">' . count($hist[$st['id']]) . ' paiement(s)</summary>'; foreach ($hist[$st['id']] as $p) echo '<form method="post" action="' . $act . '" style="margin:2px 0" onsubmit="return confirm(\'Supprimer ce paiement ?\')">' . $hid('pay_del') . '<input type="hidden" name="pid" value="' . (int)$p['id'] . '">' . h(date('d/m/Y', strtotime($p['paid_on']))) . ' · <b>' . $F($p['amount']) . '</b>' . ($p['note'] ? ' · ' . h($p['note']) : '') . ' <button class="btn petit clair" type="submit" title="Supprimer">✕</button></form>'; echo '</details>'; }
     echo '</td><td>' . h($groupName[$st['group_id']] ?? '—') . '</td>';
-    echo '<td><form id="' . $fid . '" method="post" action="' . $act . '">' . $hid('fee_save') . '<input type="hidden" name="id" value="' . (int)$st['id'] . '"><input type="text" inputmode="numeric" name="fee_total" value="' . h($fee === null ? '' : (string)$fee) . '" placeholder="ex. 150000" style="width:110px"> <input type="text" name="fee_note" value="' . h((string)$st['fee_note']) . '" placeholder="note (ex. 25 000/mois)" style="width:140px"> <button class="btn petit clair" type="submit">OK</button></form></td>';
-    echo '<td>' . $F($st['paid']) . '</td><td>' . ($r === null ? '—' : '<b' . ($r > 0 ? ' class="ko"' : '') . '>' . $F($r) . '</b>') . '</td><td>' . $pill . ($st['suspended']
+    echo '<td><form id="' . $fid . '" method="post" action="' . $act . '" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">' . $hid('fee_save') . '<input type="hidden" name="id" value="' . (int)$st['id'] . '"><input type="text" inputmode="numeric" name="fee_monthly" list="mensualites" value="' . h((string)($st['fee_monthly'] ?? '')) . '" placeholder="/ mois" title="Mensualité" style="width:85px"><input type="text" inputmode="numeric" name="fee_insc" value="' . h((string)($st['fee_insc'] ?? '')) . '" placeholder="inscr." title="Frais d\'inscription" style="width:70px"><input type="number" name="fee_months" value="' . (int)($st['fee_months'] ?: 6) . '" min="1" max="24" title="Durée en mois" style="width:55px"><input type="date" name="fee_start" value="' . h((string)($st['fee_start'] ?? '')) . '" title="Début" style="width:130px"><input type="text" name="fee_note" value="' . h((string)$st['fee_note']) . '" placeholder="note" style="width:80px"><button class="btn petit clair" type="submit">OK</button></form>' . ($fi['set'] && $fi['monthly'] ? '<small class="muted">' . $F($fi['monthly']) . '/mois · total ' . $F($fi['total']) . '</small>' : '') . '</td>';
+    echo '<td>' . $F($st['paid']) . '</td><td>' . (!$fi['set'] ? '—' : $F($fi['due']) . ($fi['late'] ? '<br><b class="ko">retard ' . $F($fi['late']) . '</b>' : '')) . '</td><td>' . $pill . ($st['suspended']
       ? '<form method="post" action="' . $act . '" style="margin-top:6px">' . $hid('reactivate') . '<input type="hidden" name="id" value="' . (int)$st['id'] . '"><select name="group_id" style="max-width:150px" title="Groupe au retour">' . $grpOpts($st['group_id']) . '</select> <button class="btn petit" type="submit">▶️ Réactiver</button></form>'
       : '<form method="post" action="' . $act . '" style="margin-top:6px" onsubmit="return confirm(\'Suspendre ' . h(addslashes($st['name'])) . ' ? Il ne recevra plus d\\\'exercices.\')">' . $hid('suspend') . '<input type="hidden" name="id" value="' . (int)$st['id'] . '"><button class="btn petit clair" type="submit">⏸️ Suspendre</button></form>') . '</td>';
     echo '<td><form method="post" action="' . $act . '" style="display:flex;gap:4px;flex-wrap:wrap">' . $hid('pay_add') . '<input type="hidden" name="id" value="' . (int)$st['id'] . '"><input type="text" inputmode="numeric" name="amount" placeholder="Montant" required style="width:95px"><input type="date" name="paid_on" value="' . date('Y-m-d') . '" style="width:140px"><input type="text" name="note" placeholder="note" style="width:90px"><button class="btn petit" type="submit">+ Ajouter</button></form></td></tr>';
