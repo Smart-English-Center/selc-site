@@ -37,8 +37,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   $a = (string)($_POST['a'] ?? '');
   $s = fn($k, $n = 120) => mb_substr(trim((string)($_POST[$k] ?? '')), 0, $n);
   if ($a === 'coach_add' && $s('name') !== '') {
-    $pdo->prepare('INSERT INTO coaches(name,email,token) VALUES(?,?,?)')->execute([$s('name'), $s('email'), new_token()]);
+    $pdo->prepare('INSERT INTO coaches(name,email,whatsapp,token) VALUES(?,?,?,?)')->execute([$s('name'), $s('email'), wa_num($s('whatsapp', 30)) ?: null, new_token()]);
     $msg = 'Coach ajouté.'; $tab = 'coachs';
+  } elseif ($a === 'coach_save' && $s('name') !== '') {
+    $pdo->prepare('UPDATE coaches SET name=?, email=?, whatsapp=? WHERE id=?')->execute([$s('name'), $s('email'), wa_num($s('whatsapp', 30)) ?: null, (int)$_POST['id']]);
+    $msg = 'Coach mis à jour.'; $tab = 'coachs';
   } elseif ($a === 'coach_token') {
     $pdo->prepare('UPDATE coaches SET token=? WHERE id=?')->execute([new_token(), (int)$_POST['id']]);
     $msg = 'Nouveau lien créé : l\'ancien ne marche plus.'; $tab = 'coachs';
@@ -415,7 +418,8 @@ if ($tab === 'tests') {
     echo '<p>Lien du test : <code>' . h($link) . '</code><br>' . ($inv['whatsapp'] ? '<a href="' . h($wa) . '" target="_blank" rel="noopener">Envoyer le lien sur WhatsApp</a>' : '') . '</p>';
     if (!$inv['coach_token']) { $inv['coach_token'] = new_token(); $pdo->prepare('UPDATE test_invites SET coach_token=? WHERE id=?')->execute([$inv['coach_token'], $inv['id']]); }
     $clink = 'https://smartenglishlearningcenter.com/coach/corrige.php?c=' . $inv['coach_token'];
-    $cwa = 'https://wa.me/?text=' . rawurlencode('Bonjour Coach ! Voici le corrigé du test de fin de niveau ' . ($def['level'] ?? '') . ' de ' . $inv['name'] . ', pour suivre avec lui/elle pendant le test (les réponses sont dans le même ordre que sur son téléphone) : ' . $clink . "\n\nCe lien est réservé au coach : ne le partage pas avec l'étudiant. Coach Olivier");
+    $cnum = (string)$pdo->query("SELECT c.whatsapp FROM students st JOIN groups g ON g.id=st.group_id JOIN coaches c ON c.id=g.coach_id WHERE replace(replace(st.whatsapp,'+',''),' ','')=" . $pdo->quote((string)$inv['whatsapp']) . " LIMIT 1")->fetchColumn();
+    $cwa = 'https://wa.me/' . $cnum . '?text=' . rawurlencode('Bonjour Coach ! Voici le corrigé du test de fin de niveau ' . ($def['level'] ?? '') . ' de ' . $inv['name'] . ', pour suivre avec lui/elle pendant le test (les réponses sont dans le même ordre que sur son téléphone) : ' . $clink . "\n\nCe lien est réservé au coach : ne le partage pas avec l'étudiant. Coach Olivier");
     echo '<p style="background:#FFF4E5;padding:10px 12px;border-radius:6px">👨‍🏫 <b>Lien coach (corrigé)</b> : <code>' . h($clink) . '</code><br><a href="' . h($cwa) . '" target="_blank" rel="noopener">Envoyer au coach sur WhatsApp</a> · <a href="' . h($clink) . '" target="_blank" rel="noopener">Ouvrir</a><br><small class="muted">Ne l\'envoie jamais à l\'étudiant : il contient les bonnes réponses.</small></p></div>';
     if ($inv['submitted_at'] && $def) {
       [$g, $v, $det] = test_scores($def, json_decode((string)$inv['answers'], true) ?: []);
@@ -571,17 +575,22 @@ if ($tab === 'etudiants') {
 
 // ---------- Coachs ----------
 if ($tab === 'coachs') {
-  echo '<div class="card"><h2>Ajouter un coach</h2><form method="post" action="' . h($u(['tab' => 'coachs'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="coach_add"><div class="row"><div><label for="cn">Nom</label><input type="text" id="cn" name="name" required></div><div><label for="ce">E-mail</label><input type="email" id="ce" name="email"></div></div><p><button class="btn" type="submit">Ajouter</button></p></form></div>';
-  echo '<div class="card"><h2>Coachs et liens personnels</h2><p class="muted">Envoie à chaque coach SON lien. Ne le partage pas : quiconque a le lien peut remplir des rapports à son nom.</p><div class="scroll"><table><tr><th>Coach</th><th>E-mail</th><th>Lien personnel</th><th></th></tr>';
+  $hidC = fn($a, $id = 0) => '<input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="' . $a . '">' . ($id ? '<input type="hidden" name="id" value="' . (int)$id . '">' : '');
+  echo '<div class="card"><h2>Ajouter un coach</h2><form method="post" action="' . h($u(['tab' => 'coachs'])) . '">' . $hidC('coach_add') . '<div class="row"><div><label for="cn">Nom</label><input type="text" id="cn" name="name" required></div><div><label for="cw">WhatsApp</label><input type="tel" id="cw" name="whatsapp" placeholder="07 00 00 00 00 (ou +221…)"></div><div><label for="ce">E-mail</label><input type="email" id="ce" name="email"></div></div><p><button class="btn" type="submit">Ajouter</button></p></form></div>';
+  echo '<div class="card"><h2>Coachs et liens personnels</h2><p class="muted">Envoie à chaque coach SON lien (rapports de séance + devoirs de ses groupes). Ne le partage pas : quiconque a le lien peut remplir des rapports à son nom. Mets son numéro WhatsApp pour que le bouton ouvre directement sa conversation.</p>';
   foreach ($coaches as $c) {
     $link = base_url() . '?t=' . $c['token'];
-    $wa = 'https://wa.me/?text=' . rawurlencode('Bonjour ' . $c['name'] . ', voici ton lien personnel pour remplir le rapport après chaque cours SELC : ' . $link);
-    echo '<tr><td>' . h($c['name']) . ($c['active'] ? '' : ' <span class="pill g">Inactif</span>') . '</td><td>' . h($c['email']) . '</td><td><code>' . h($link) . '</code><br><a href="' . h($wa) . '" target="_blank" rel="noopener">Envoyer sur WhatsApp</a></td><td>';
+    $txt = 'Bonjour ' . $c['name'] . ' ! Voici ton lien personnel SELC (garde-le pour toi) : ' . $link . "\n\n📝 Rapports de séance : remplis-le après chaque cours.\n📚 Devoirs de mes groupes : les exercices du jour de tes apprenants, qui a rendu, et leurs corrections.\n\nCoach Olivier";
+    $wa = 'https://wa.me/' . ($c['whatsapp'] ?: '') . '?text=' . rawurlencode($txt);
+    $ng = 0; foreach ($groups as $g) if ((int)$g['coach_id'] === (int)$c['id'] && $g['active']) $ng++;
+    echo '<div style="border-top:1px solid #E1E6F5;padding:12px 0"><form method="post" action="' . h($u(['tab' => 'coachs'])) . '">' . $hidC('coach_save', $c['id']) . '<div class="row"><div><label>Nom</label><input type="text" name="name" value="' . h($c['name']) . '" required></div><div><label>WhatsApp</label><input type="tel" name="whatsapp" value="' . h($c['whatsapp'] ? '+' . $c['whatsapp'] : '') . '" placeholder="à ajouter"></div><div><label>E-mail</label><input type="email" name="email" value="' . h((string)$c['email']) . '"></div></div>';
+    echo '<p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0"><button class="btn petit clair" type="submit">Enregistrer</button> <a class="btn petit" href="' . h($wa) . '" target="_blank" rel="noopener">💬 Envoyer son lien sur WhatsApp' . ($c['whatsapp'] ? '' : ' (choisir le contact)') . '</a> ' . ($c['active'] ? '' : '<span class="pill g">Inactif</span>') . ' <span class="muted">' . $ng . ' groupe(s)</span></p></form>';
+    echo '<p style="margin:0"><code>' . h($link) . '</code></p><p style="display:flex;gap:6px;margin:6px 0 0">';
     foreach (['coach_token' => 'Nouveau lien', 'coach_toggle' => $c['active'] ? 'Désactiver' : 'Réactiver'] as $act => $lab)
-      echo '<form method="post" action="' . h($u(['tab' => 'coachs'])) . '" style="margin:2px 0"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="' . $act . '"><input type="hidden" name="id" value="' . (int)$c['id'] . '"><button class="btn petit clair" type="submit">' . $lab . '</button></form>';
-    echo '</td></tr>';
+      echo '<form method="post" action="' . h($u(['tab' => 'coachs'])) . '">' . $hidC($act, $c['id']) . '<button class="btn petit clair" type="submit">' . $lab . '</button></form>';
+    echo '</p></div>';
   }
-  if (!$coaches) echo '<tr><td colspan="4" class="muted">Aucun coach.</td></tr>';
-  echo '</table></div></div>';
+  if (!$coaches) echo '<p class="muted">Aucun coach.</p>';
+  echo '</div>';
 }
 page_foot();

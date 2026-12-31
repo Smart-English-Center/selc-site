@@ -40,6 +40,8 @@ SQL);
   $icols = array_column($pdo->query('PRAGMA table_info(inscriptions)')->fetchAll(), 'name');
   foreach (['devoirs_token' => 'TEXT', 'devoirs_start' => 'TEXT', 'devoirs_error' => 'TEXT'] as $c => $t)
     if (!in_array($c, $icols, true)) try { $pdo->exec("ALTER TABLE inscriptions ADD COLUMN $c $t"); } catch (Throwable $e) {}
+  $ccols = array_column($pdo->query('PRAGMA table_info(coaches)')->fetchAll(), 'name');
+  if (!in_array('whatsapp', $ccols, true)) try { $pdo->exec('ALTER TABLE coaches ADD COLUMN whatsapp TEXT'); } catch (Throwable $e) {}
   $tcols = array_column($pdo->query('PRAGMA table_info(test_invites)')->fetchAll(), 'name');
   foreach (['coach_token' => 'TEXT', 'speaking_comment' => 'TEXT'] as $c => $t)
     if (!in_array($c, $tcols, true)) try { $pdo->exec("ALTER TABLE test_invites ADD COLUMN $c $t"); } catch (Throwable $e) {}
@@ -284,4 +286,12 @@ function fee_save_from_post(PDO $pdo, int $sid, ?string $start): void {
   $m = $num('fee_monthly'); if ($m === null) return;
   $pdo->prepare('UPDATE students SET fee_monthly=?, fee_insc=?, fee_months=?, fee_start=COALESCE(?, fee_start) WHERE id=?')
     ->execute([$m, $num('fee_insc') ?? 0, max(1, min(24, $num('fee_months') ?? 6)), $start ?: null, $sid]);
+}
+
+/** Numéro WhatsApp nettoyé (indicatif + numéro, sans +). */
+function wa_num(?string $raw, string $ind = '225'): string {
+  $n = preg_replace('/\D/', '', (string)$raw);
+  if ($n === '') return '';
+  if (strlen($n) <= 10 && !preg_match('/^(225|221|223|226|224)/', $n)) $n = $ind . $n;
+  return $n;
 }
