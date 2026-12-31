@@ -41,7 +41,8 @@ SQL);
   foreach (['devoirs_token' => 'TEXT', 'devoirs_start' => 'TEXT', 'devoirs_error' => 'TEXT'] as $c => $t)
     if (!in_array($c, $icols, true)) try { $pdo->exec("ALTER TABLE inscriptions ADD COLUMN $c $t"); } catch (Throwable $e) {}
   $ccols = array_column($pdo->query('PRAGMA table_info(coaches)')->fetchAll(), 'name');
-  if (!in_array('whatsapp', $ccols, true)) try { $pdo->exec('ALTER TABLE coaches ADD COLUMN whatsapp TEXT'); } catch (Throwable $e) {}
+  foreach (['whatsapp' => 'TEXT', 'rate' => 'INTEGER', 'contract_start' => 'TEXT', 'contract_months' => 'INTEGER', 'birth_date' => 'TEXT', 'address' => 'TEXT', 'id_file' => 'TEXT', 'signed_name' => 'TEXT', 'signed_at' => 'TEXT', 'signed_ip' => 'TEXT'] as $c => $t)
+    if (!in_array($c, $ccols, true)) try { $pdo->exec("ALTER TABLE coaches ADD COLUMN $c $t"); } catch (Throwable $e) {}
   $tcols = array_column($pdo->query('PRAGMA table_info(test_invites)')->fetchAll(), 'name');
   foreach (['coach_token' => 'TEXT', 'speaking_comment' => 'TEXT'] as $c => $t)
     if (!in_array($c, $tcols, true)) try { $pdo->exec("ALTER TABLE test_invites ADD COLUMN $c $t"); } catch (Throwable $e) {}
@@ -294,4 +295,13 @@ function wa_num(?string $raw, string $ind = '225'): string {
   if ($n === '') return '';
   if (strlen($n) <= 10 && !preg_match('/^(225|221|223|226|224)/', $n)) $n = $ind . $n;
   return $n;
+}
+
+/** Lien WhatsApp « Charte de l'apprenant + Kit d'accueil » pour un apprenant. */
+function welcome_wa(string $name, ?string $whatsapp, ?string $exLink = null): string {
+  $pr = explode(' ', trim($name))[0];
+  $txt = "Bonjour $pr ! Bienvenue chez Smart English Learning Center 🎉\n\nVoici tes 2 documents à lire avant ton premier cours :\n📄 La Charte de l'apprenant : https://smartenglishlearningcenter.com/documents/charte-de-l-apprenant-selc.pdf\n📘 Ton Kit d'accueil : https://smartenglishlearningcenter.com/documents/kit-d-accueil-apprenant-selc.pdf\n"
+    . ($exLink ? "\n📲 Tes exercices (lundi, mercredi et vendredi) : $exLink\n" : '')
+    . "\nRéponds « Lu et approuvé » à ce message pour confirmer. À très vite !\nCoach Olivier";
+  return 'https://wa.me/' . wa_num($whatsapp) . '?text=' . rawurlencode($txt);
 }

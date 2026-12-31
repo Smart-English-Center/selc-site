@@ -40,8 +40,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $pdo->prepare('INSERT INTO coaches(name,email,whatsapp,token) VALUES(?,?,?,?)')->execute([$s('name'), $s('email'), wa_num($s('whatsapp', 30)) ?: null, new_token()]);
     $msg = 'Coach ajouté.'; $tab = 'coachs';
   } elseif ($a === 'coach_save' && $s('name') !== '') {
-    $pdo->prepare('UPDATE coaches SET name=?, email=?, whatsapp=? WHERE id=?')->execute([$s('name'), $s('email'), wa_num($s('whatsapp', 30)) ?: null, (int)$_POST['id']]);
+    $cs = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_POST['contract_start'] ?? '')) ? $_POST['contract_start'] : null;
+    $pdo->prepare('UPDATE coaches SET name=?, email=?, whatsapp=?, rate=?, contract_start=? WHERE id=?')->execute([$s('name'), $s('email'), wa_num($s('whatsapp', 30)) ?: null, (int)($_POST['rate'] ?? 0) === 60000 ? 60000 : 75000, $cs, (int)$_POST['id']]);
     $msg = 'Coach mis à jour.'; $tab = 'coachs';
+  } elseif ($a === 'rccm') {
+    set_setting('rccm', $s('rccm', 60)); $msg = 'Numéro RCCM enregistré.'; $tab = 'coachs';
+  } elseif ($a === 'contrat_reset') {
+    $pdo->prepare('UPDATE coaches SET signed_at=NULL, signed_name=NULL, signed_ip=NULL WHERE id=?')->execute([(int)$_POST['id']]); $msg = 'Signature annulée : le coach peut signer à nouveau.'; $tab = 'coachs';
   } elseif ($a === 'coach_token') {
     $pdo->prepare('UPDATE coaches SET token=? WHERE id=?')->execute([new_token(), (int)$_POST['id']]);
     $msg = 'Nouveau lien créé : l\'ancien ne marche plus.'; $tab = 'coachs';
@@ -248,6 +253,13 @@ if ($tab === 'paiements' && ($_GET['export'] ?? '') === 'csv') {
   exit;
 }
 
+if (isset($_GET['piece'])) {
+  $q = $pdo->prepare('SELECT id_file FROM coaches WHERE id=?'); $q->execute([(int)$_GET['piece']]); $fn = basename((string)$q->fetchColumn());
+  $path = data_dir() . '/coachs/' . $fn;
+  if ($fn && is_file($path)) { header('Content-Type: ' . (new finfo(FILEINFO_MIME_TYPE))->file($path)); header('Content-Disposition: inline; filename="' . $fn . '"'); readfile($path); exit; }
+  http_response_code(404); exit('Pièce introuvable.');
+}
+
 page_head('Administration');
 echo '<h1>Tableau de bord des cours</h1>';
 echo '<nav class="tabs">';
@@ -368,7 +380,8 @@ if ($tab === 'inscriptions') {
   foreach ($rows as $r) {
     $pillc = $r['status'] === 'nouveau' ? 'r' : ($r['status'] === 'validé' ? 'v' : 'g');
     $re = str_starts_with((string)$r['offer'], 'Réinscription');
-    echo '<div class="card"><h2 style="margin-top:0">' . h($r['name']) . ' <span class="pill ' . $pillc . '">' . h(ucfirst($r['status'])) . '</span>' . ($re ? ' <span class="pill o">♻️ Ancien apprenant</span>' : '') . '</h2>';
+    $welcome = $r['status'] === 'validé' ? ' <a class="btn petit" target="_blank" rel="noopener" href="' . h(welcome_wa($r['name'], $r['whatsapp'], $r['devoirs_token'] ? 'https://smartenglishlearningcenter.com/exercices/?t=' . $r['devoirs_token'] : null)) . '">📄 Envoyer charte + kit d\'accueil</a>' : '';
+    echo '<div class="card"><h2 style="margin-top:0">' . h($r['name']) . ' <span class="pill ' . $pillc . '">' . h(ucfirst($r['status'])) . '</span>' . ($re ? ' <span class="pill o">♻️ Ancien apprenant</span>' : '') . $welcome . '</h2>';
     echo '<p style="margin:0 0 8px">📱 <a href="https://wa.me/' . h($r['whatsapp']) . '" target="_blank" rel="noopener">+' . h($r['whatsapp']) . '</a> · ✉️ ' . h($r['email']) . ' · 📍 ' . h($r['city'] . ', ' . $r['country']) . '<br>Formule : <b>' . h($r['offer']) . '</b> · Inscrit le ' . h(date('d/m/Y H:i', strtotime($r['created_at']))) . '</p>';
     if ($re) echo '<p style="margin:0 0 8px">Niveau qu\'il va commencer (selon lui) : <b>' . h($r['suggested_level'] ?: 'ne sait pas') . '</b>' . ($r['final_level'] ? ' · Niveau validé : <b class="ok">' . h($r['final_level']) . '</b>' : '') . ($r['note'] ? '<br><i>' . h($r['note']) . '</i>' : '') . '</p>';
     else echo '<p style="margin:0 0 8px">Questionnaire : <b>' . ($r['score'] === null ? 'non fait' : (int)$r['score'] . ' / 30') . '</b> · Niveau suggéré : <b>' . h($r['suggested_level']) . '</b>' . ($r['final_level'] ? ' · Niveau final : <b class="ok">' . h($r['final_level']) . '</b>' : '') . '</p>';
@@ -564,11 +577,12 @@ if ($tab === 'etudiants') {
   $opts = function ($sel) use ($groups) { $o = '<option value="">—</option>'; foreach ($groups as $g) $o .= '<option value="' . (int)$g['id'] . '"' . ((int)$sel === (int)$g['id'] ? ' selected' : '') . '>' . h($g['name']) . '</option>'; return $o; };
   echo '<div class="card"><h2>Ajouter un étudiant</h2><form method="post" action="' . h($u(['tab' => 'etudiants'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="student_add"><div class="row"><div><label for="sn">Nom complet</label><input type="text" id="sn" name="name" required></div><div><label for="sw">WhatsApp</label><input type="text" id="sw" name="whatsapp" placeholder="+225…"></div><div><label for="sg">Groupe</label><select id="sg" name="group_id">' . $opts(null) . '</select></div></div><p><button class="btn" type="submit">Ajouter</button></p></form></div>';
   $sts = $pdo->query('SELECT * FROM students ORDER BY active DESC, name')->fetchAll();
-  echo '<div class="card"><h2>Étudiants</h2><div class="scroll"><table><tr><th>Nom</th><th>WhatsApp</th><th>Niveau</th><th>Groupe</th><th>Actif</th><th></th></tr>';
+  echo '<div class="card" style="padding:14px 18px"><b>📄 Documents apprenants :</b> <a href="../documents/charte-de-l-apprenant-selc.pdf" target="_blank" rel="noopener">Charte de l\'apprenant</a> · <a href="../documents/kit-d-accueil-apprenant-selc.pdf" target="_blank" rel="noopener">Kit d\'accueil</a> — le bouton 📄 de chaque étudiant les lui envoie sur WhatsApp.</div>';
+  echo '<div class="card"><h2>Étudiants</h2><div class="scroll"><table><tr><th>Nom</th><th>WhatsApp</th><th>Niveau</th><th>Groupe</th><th>Actif</th><th></th><th>Docs</th></tr>';
   if (!$sts) echo '<tr><td colspan="6" class="muted">Aucun étudiant.</td></tr>';
   foreach ($sts as $st) {
     $f = 'f' . (int)$st['id'];
-    echo '<tr><td><input form="' . $f . '" type="text" name="name" value="' . h($st['name']) . '"></td><td><input form="' . $f . '" type="text" name="whatsapp" value="' . h($st['whatsapp']) . '"></td><td>' . h($st['level'] ?? '') . '</td><td><select form="' . $f . '" name="group_id">' . $opts($st['group_id']) . '</select></td><td><input form="' . $f . '" type="checkbox" name="active" value="1"' . ($st['active'] ? ' checked' : '') . ' aria-label="Actif"></td><td><form id="' . $f . '" method="post" action="' . h($u(['tab' => 'etudiants'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="student_save"><input type="hidden" name="id" value="' . (int)$st['id'] . '"><button class="btn petit" type="submit">Enregistrer</button></form></td></tr>';
+    echo '<tr><td><input form="' . $f . '" type="text" name="name" value="' . h($st['name']) . '"></td><td><input form="' . $f . '" type="text" name="whatsapp" value="' . h($st['whatsapp']) . '"></td><td>' . h($st['level'] ?? '') . '</td><td><select form="' . $f . '" name="group_id">' . $opts($st['group_id']) . '</select></td><td><input form="' . $f . '" type="checkbox" name="active" value="1"' . ($st['active'] ? ' checked' : '') . ' aria-label="Actif"></td><td><form id="' . $f . '" method="post" action="' . h($u(['tab' => 'etudiants'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="student_save"><input type="hidden" name="id" value="' . (int)$st['id'] . '"><button class="btn petit" type="submit">Enregistrer</button></form></td><td>' . ($st['whatsapp'] ? '<a class="btn petit" target="_blank" rel="noopener" title="Envoyer la charte et le kit d\'accueil" href="' . h(welcome_wa($st['name'], $st['whatsapp'])) . '">📄</a>' : '') . '</td></tr>';
   }
   echo '</table></div></div>';
 }
@@ -576,6 +590,7 @@ if ($tab === 'etudiants') {
 // ---------- Coachs ----------
 if ($tab === 'coachs') {
   $hidC = fn($a, $id = 0) => '<input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="' . $a . '">' . ($id ? '<input type="hidden" name="id" value="' . (int)$id . '">' : '');
+  echo '<div class="card" style="padding:14px 18px"><form method="post" action="' . h($u(['tab' => 'coachs'])) . '" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">' . $hidC('rccm') . '<div><label>N° RCCM de SELC (affiché dans les contrats)</label><input type="text" name="rccm" value="' . h(setting('rccm') ?? '') . '" placeholder="CI-ABJ-…"></div><button class="btn petit clair" type="submit">Enregistrer</button> <a href="../documents/charte-du-coach-selc.pdf" target="_blank" rel="noopener">📄 Charte du coach (PDF)</a></form></div>';
   echo '<div class="card"><h2>Ajouter un coach</h2><form method="post" action="' . h($u(['tab' => 'coachs'])) . '">' . $hidC('coach_add') . '<div class="row"><div><label for="cn">Nom</label><input type="text" id="cn" name="name" required></div><div><label for="cw">WhatsApp</label><input type="tel" id="cw" name="whatsapp" placeholder="07 00 00 00 00 (ou +221…)"></div><div><label for="ce">E-mail</label><input type="email" id="ce" name="email"></div></div><p><button class="btn" type="submit">Ajouter</button></p></form></div>';
   echo '<div class="card"><h2>Coachs et liens personnels</h2><p class="muted">Envoie à chaque coach SON lien (rapports de séance + devoirs de ses groupes). Ne le partage pas : quiconque a le lien peut remplir des rapports à son nom. Mets son numéro WhatsApp pour que le bouton ouvre directement sa conversation.</p>';
   foreach ($coaches as $c) {
@@ -583,8 +598,11 @@ if ($tab === 'coachs') {
     $txt = 'Bonjour ' . $c['name'] . ' ! Voici ton lien personnel SELC (garde-le pour toi) : ' . $link . "\n\n📝 Rapports de séance : remplis-le après chaque cours.\n📚 Devoirs de mes groupes : les exercices du jour de tes apprenants, qui a rendu, et leurs corrections.\n\nCoach Olivier";
     $wa = 'https://wa.me/' . ($c['whatsapp'] ?: '') . '?text=' . rawurlencode($txt);
     $ng = 0; foreach ($groups as $g) if ((int)$g['coach_id'] === (int)$c['id'] && $g['active']) $ng++;
-    echo '<div style="border-top:1px solid #E1E6F5;padding:12px 0"><form method="post" action="' . h($u(['tab' => 'coachs'])) . '">' . $hidC('coach_save', $c['id']) . '<div class="row"><div><label>Nom</label><input type="text" name="name" value="' . h($c['name']) . '" required></div><div><label>WhatsApp</label><input type="tel" name="whatsapp" value="' . h($c['whatsapp'] ? '+' . $c['whatsapp'] : '') . '" placeholder="à ajouter"></div><div><label>E-mail</label><input type="email" name="email" value="' . h((string)$c['email']) . '"></div></div>';
+    echo '<div style="border-top:1px solid #E1E6F5;padding:12px 0"><form method="post" action="' . h($u(['tab' => 'coachs'])) . '">' . $hidC('coach_save', $c['id']) . '<div class="row"><div><label>Nom</label><input type="text" name="name" value="' . h($c['name']) . '" required></div><div><label>WhatsApp</label><input type="tel" name="whatsapp" value="' . h($c['whatsapp'] ? '+' . $c['whatsapp'] : '') . '" placeholder="à ajouter"></div><div><label>E-mail</label><input type="email" name="email" value="' . h((string)$c['email']) . '"></div><div><label>Tarif (contrat)</label><select name="rate"><option value="75000"' . ((int)$c['rate'] !== 60000 ? ' selected' : '') . '>75 000 F · coach d\'avant 2027</option><option value="60000"' . ((int)$c['rate'] === 60000 ? ' selected' : '') . '>60 000 F · recruté en 2027</option></select></div><div><label>Début du contrat</label><input type="date" name="contract_start" value="' . h((string)($c['contract_start'] ?: '2027-01-15')) . '"></div></div>';
     echo '<p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0"><button class="btn petit clair" type="submit">Enregistrer</button> <a class="btn petit" href="' . h($wa) . '" target="_blank" rel="noopener">💬 Envoyer son lien sur WhatsApp' . ($c['whatsapp'] ? '' : ' (choisir le contact)') . '</a> ' . ($c['active'] ? '' : '<span class="pill g">Inactif</span>') . ' <span class="muted">' . $ng . ' groupe(s)</span></p></form>';
+    $clink = base_url() . 'contrat.php?t=' . $c['token'];
+    $ctxt = 'Bonjour ' . $c['name'] . ' ! Bienvenue dans l\'équipe SELC 🎉' . "\n\n📄 La Charte du coach SELC : https://smartenglishlearningcenter.com/documents/charte-du-coach-selc.pdf\n✍️ Ton contrat de prestation, déjà rempli avec tes informations : " . $clink . "\n\nLis la charte, complète ce qui manque dans le contrat (date de naissance, adresse, pièce d'identité) et signe en ligne. Tu pourras télécharger ton exemplaire en PDF.\n\nCoach Olivier";
+    echo '<p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0">' . ($c['signed_at'] ? '<span class="pill v">✅ Contrat signé le ' . h(date('d/m/Y', strtotime($c['signed_at']))) . '</span> <a href="' . h($clink) . '" target="_blank" rel="noopener">Voir le contrat</a>' . ($c['id_file'] ? ' · <a href="' . h($u(['piece' => $c['id']])) . '" target="_blank" rel="noopener">Pièce d\'identité</a>' : ' · <span class="muted">pas de pièce d\'identité</span>') . ' <form method="post" action="' . h($u(['tab' => 'coachs'])) . '" style="display:inline" onsubmit="return confirm(\'Annuler la signature ? Le coach devra signer à nouveau.\')">' . $hidC('contrat_reset', $c['id']) . '<button class="btn petit clair" type="submit">Annuler la signature</button></form>' : '<span class="pill o">Contrat non signé</span> <a href="' . h($clink) . '" target="_blank" rel="noopener">Aperçu du contrat</a>') . ' <a class="btn petit" href="' . h('https://wa.me/' . ($c['whatsapp'] ?: '') . '?text=' . rawurlencode($ctxt)) . '" target="_blank" rel="noopener">📄 Envoyer charte + contrat sur WhatsApp</a></p>';
     echo '<p style="margin:0"><code>' . h($link) . '</code></p><p style="display:flex;gap:6px;margin:6px 0 0">';
     foreach (['coach_token' => 'Nouveau lien', 'coach_toggle' => $c['active'] ? 'Désactiver' : 'Réactiver'] as $act => $lab)
       echo '<form method="post" action="' . h($u(['tab' => 'coachs'])) . '">' . $hidC($act, $c['id']) . '<button class="btn petit clair" type="submit">' . $lab . '</button></form>';
