@@ -136,7 +136,7 @@ page_head('Contrat de prestation');
 <p><b>Tarif applicable :</b> <?= $rate === 60000 ? 'Coach recruté à partir de 2027 — 60 000 FCFA par groupe et par mois' : 'Coach ayant exercé chez SELC avant 2027 — 75 000 FCFA par groupe et par mois' ?>. Formation individuelle : 40 000 FCFA par apprenant et par mois.</p>
 <?php if ($gs) { echo '<table><tr><th>Groupe</th><th>Jours</th><th>Horaire</th><th>Début</th></tr>';
   foreach ($gs as $g) { $j = implode(' · ', array_map(fn($x) => $jours[trim($x)] ?? $x, array_filter(explode(',', (string)$g['days']))));
-    echo '<tr><td>' . h($g['name']) . '</td><td>' . h($j) . '</td><td>' . h(trim((string)$g['start_time'] . ($g['end_time'] ? ' – ' . $g['end_time'] : ''))) . '</td><td>' . h($g['starts_on'] ? date('d/m/Y', strtotime($g['starts_on'])) : '') . '</td></tr>'; }
+    echo '<tr><td>' . h($g['name']) . (!empty($g['individual']) ? ' — formation individuelle (40 000 FCFA / mois)' : '') . '</td><td>' . h($j) . '</td><td>' . h(trim((string)$g['start_time'] . ($g['end_time'] ? ' – ' . $g['end_time'] : ''))) . '</td><td>' . h($g['starts_on'] ? date('d/m/Y', strtotime($g['starts_on'])) : '') . '</td></tr>'; }
   echo '</table>'; } else echo '<p>Groupes confiés : communiqués par Coach Olivier avant le début de la vague.</p>'; ?>
 </div>
 

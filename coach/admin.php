@@ -54,9 +54,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $pdo->prepare('UPDATE coaches SET active=1-active WHERE id=?')->execute([(int)$_POST['id']]); $tab = 'coachs';
   } elseif ($a === 'group_save' && $s('name') !== '') {
     $days = implode(',', array_filter(array_map('intval', (array)($_POST['days'] ?? [])), fn($x) => $x >= 1 && $x <= 7));
-    $vals = [$s('name'), (int)$_POST['coach_id'] ?: null, $days, $s('start_time', 5) ?: '20:30', $s('end_time', 5) ?: '22:00', $s('starts_on', 10) ?: null, empty($_POST['active']) ? 0 : 1];
-    if ((int)($_POST['id'] ?? 0)) { $vals[] = (int)$_POST['id']; $pdo->prepare('UPDATE groups SET name=?,coach_id=?,days=?,start_time=?,end_time=?,starts_on=?,active=? WHERE id=?')->execute($vals); }
-    else $pdo->prepare('INSERT INTO groups(name,coach_id,days,start_time,end_time,starts_on,active) VALUES(?,?,?,?,?,?,?)')->execute($vals);
+    $vals = [$s('name'), (int)$_POST['coach_id'] ?: null, $days, $s('start_time', 5) ?: '20:30', $s('end_time', 5) ?: '22:00', $s('starts_on', 10) ?: null, empty($_POST['active']) ? 0 : 1, empty($_POST['individual']) ? 0 : 1];
+    if ((int)($_POST['id'] ?? 0)) { $vals[] = (int)$_POST['id']; $pdo->prepare('UPDATE groups SET name=?,coach_id=?,days=?,start_time=?,end_time=?,starts_on=?,active=?,individual=? WHERE id=?')->execute($vals); }
+    else $pdo->prepare('INSERT INTO groups(name,coach_id,days,start_time,end_time,starts_on,active,individual) VALUES(?,?,?,?,?,?,?,?)')->execute($vals);
     $msg = 'Groupe enregistré.'; $tab = 'groupes';
   } elseif ($a === 'ancien_add') {
     $name = $s('name'); $email = strtolower($s('email')); $lvl = in_array($_POST['level'] ?? '', ['A1', 'A2', 'B1', 'B2', 'C1'], true) ? $_POST['level'] : '';
@@ -210,6 +210,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $amt = (int)preg_replace('/\D/', '', (string)($_POST['amount_other'] ?? '') ?: (string)($_POST['amount'] ?? ''));
     $mo = preg_match('/^\d{4}-\d{2}$/', (string)($_POST['month'] ?? '')) ? $_POST['month'] : date('Y-m');
     $d = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_POST['paid_on'] ?? '')) ? $_POST['paid_on'] : date('Y-m-d');
+    $cg = (int)($_POST['group_id'] ?? 0);
+    if ($cg) { $gq = $pdo->prepare('SELECT name, individual, coach_id FROM groups WHERE id=?'); $gq->execute([$cg]); $gr = $gq->fetch();
+      if ($gr) { if ($gr['individual'] && trim((string)($_POST['amount_other'] ?? '')) === '') $amt = 40000; if ($s('label') === '') $_POST['label'] = $gr['name']; if (!(int)$_POST['coach_id'] && $gr['coach_id']) $_POST['coach_id'] = $gr['coach_id']; } }
     if ($amt > 0 && (int)$_POST['coach_id']) { $pdo->prepare('INSERT INTO coach_payments(coach_id,paid_on,month,amount,label,created_at) VALUES(?,?,?,?,?,?)')->execute([(int)$_POST['coach_id'], $d, $mo, $amt, $s('label', 200), date('c')]); $msg = 'Paiement coach enregistré.'; }
     $tab = 'paiements';
   } elseif ($a === 'cpay_del') {
@@ -489,7 +492,7 @@ if ($tab === 'rapports') {
 // ---------- Groupes ----------
 if ($tab === 'groupes') {
   $edit = null; if (isset($_GET['id'])) foreach ($groups as $g) if ((int)$g['id'] === (int)$_GET['id']) $edit = $g;
-  $e = $edit ?: ['id' => 0, 'name' => '', 'coach_id' => null, 'days' => '', 'start_time' => '20:30', 'end_time' => '22:00', 'starts_on' => '', 'active' => 1];
+  $e = $edit ?: ['id' => 0, 'name' => '', 'coach_id' => null, 'days' => '', 'start_time' => '20:30', 'end_time' => '22:00', 'starts_on' => '', 'active' => 1, 'individual' => 0];
   $days = array_map('intval', explode(',', (string)$e['days']));
   echo '<div class="card"><h2>' . ($edit ? 'Modifier le groupe' : 'Nouveau groupe') . '</h2><form method="post" action="' . h($u(['tab' => 'groupes'])) . '"><input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="a" value="group_save"><input type="hidden" name="id" value="' . (int)$e['id'] . '">';
   echo '<div class="row"><div><label for="gn">Nom</label><input type="text" id="gn" name="name" required value="' . h($e['name']) . '" placeholder="Ex. Groupe Semaine A · A1"></div><div><label for="gc">Coach</label><select id="gc" name="coach_id"><option value="">—</option>';
@@ -497,13 +500,14 @@ if ($tab === 'groupes') {
   echo '</select></div></div><label>Jours de cours</label><div class="days">';
   foreach (JOURS as $n => $l) echo '<label><input type="checkbox" name="days[]" value="' . $n . '"' . (in_array($n, $days, true) ? ' checked' : '') . '> ' . $l . '</label>';
   echo '</div><div class="row"><div><label for="gs">Début</label><input type="time" id="gs" name="start_time" value="' . h($e['start_time']) . '"></div><div><label for="ge">Fin</label><input type="time" id="ge" name="end_time" value="' . h($e['end_time']) . '"></div><div><label for="go">Premier cours le</label><input type="date" id="go" name="starts_on" value="' . h($e['starts_on']) . '"></div></div>';
+  echo '<label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="individual" value="1"' . (!empty($e['individual']) ? ' checked' : '') . '> 👤 Suivi individuel (1 apprenant, coach payé 40 000 F / mois, pas de règle « moins de 3 = fermé »)</label>';
   echo '<label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="active" value="1"' . ($e['active'] ? ' checked' : '') . '> Groupe actif</label><p><button class="btn" type="submit">Enregistrer</button>' . ($edit ? ' <a class="btn clair" href="' . h($u(['tab' => 'groupes'])) . '">Annuler</a>' : '') . '</p></form></div>';
   echo '<div class="card"><h2>Groupes</h2><div class="scroll"><table><tr><th>Nom</th><th>Coach</th><th>Jours</th><th>Horaires</th><th>Début</th><th>Étudiants</th><th></th></tr>';
   $cnt = $pdo->prepare('SELECT COUNT(*) FROM students WHERE group_id=? AND active=1');
   foreach ($groups as $g) {
     $cnt->execute([$g['id']]);
     $dl = implode(' · ', array_map(fn($n) => JOURS[(int)$n] ?? '', array_filter(explode(',', $g['days']))));
-    echo '<tr><td>' . h($g['name']) . ($g['active'] ? '' : ' <span class="pill g">Inactif</span>') . '</td><td>' . h($coachName[$g['coach_id']] ?? '—') . '</td><td>' . h($dl) . '</td><td>' . h($g['start_time'] . '–' . $g['end_time']) . '</td><td>' . h($g['starts_on'] ? date('d/m/Y', strtotime($g['starts_on'])) : '') . '</td><td>' . (int)$cnt->fetchColumn() . '</td><td><a class="btn petit clair" href="' . h($u(['tab' => 'groupes', 'id' => $g['id']])) . '">Modifier</a></td></tr>';
+    echo '<tr><td>' . h($g['name']) . (!empty($g['individual']) ? ' <span class="pill o">👤 Privé</span>' : '') . ($g['active'] ? '' : ' <span class="pill g">Inactif</span>') . '</td><td>' . h($coachName[$g['coach_id']] ?? '—') . '</td><td>' . h($dl) . '</td><td>' . h($g['start_time'] . '–' . $g['end_time']) . '</td><td>' . h($g['starts_on'] ? date('d/m/Y', strtotime($g['starts_on'])) : '') . '</td><td>' . (int)$cnt->fetchColumn() . '</td><td><a class="btn petit clair" href="' . h($u(['tab' => 'groupes', 'id' => $g['id']])) . '">Modifier</a></td></tr>';
   }
   echo '</table></div></div>';
 }
@@ -566,7 +570,7 @@ if ($tab === 'paiements') {
   echo '</table></div></div>';
 
   $copts = ''; foreach ($coaches as $c) if ($c['active']) $copts .= '<option value="' . (int)$c['id'] . '">' . h($c['name']) . '</option>';
-  echo '<div class="card"><h2>👨‍🏫 Paiements des coachs</h2><form method="post" action="' . $act . '">' . $hid('cpay_add') . '<div class="row"><div><label>Coach</label><select name="coach_id" required>' . $copts . '</select></div><div><label>Montant</label><select name="amount"><option value="75000">75 000 F (groupe)</option><option value="60000">60 000 F (groupe)</option><option value="40000">40 000 F (formation privée)</option></select></div><div><label>Autre montant (facultatif)</label><input type="text" inputmode="numeric" name="amount_other" placeholder="ex. 30000"></div><div><label>Pour quoi</label><input type="text" name="label" placeholder="ex. Groupe Semaine A / Privé M. Koné"></div><div><label>Mois concerné</label><input type="month" name="month" value="' . h($mois) . '"></div><div><label>Payé le</label><input type="date" name="paid_on" value="' . date('Y-m-d') . '"></div></div><p><button class="btn" type="submit">+ Enregistrer le paiement coach</button></p></form>';
+  echo '<div class="card"><h2>👨‍🏫 Paiements des coachs</h2><form method="post" action="' . $act . '">' . $hid('cpay_add') . '<div class="row"><div><label>Coach</label><select name="coach_id" required>' . $copts . '</select></div><div><label>Montant</label><select name="amount"><option value="75000">75 000 F (groupe)</option><option value="60000">60 000 F (groupe)</option><option value="40000">40 000 F (formation privée)</option></select></div><div><label>Groupe / suivi (facultatif)</label><select name="group_id" onchange="var o=this.options[this.selectedIndex];if(o.dataset.ind==\'1\'){this.form.amount.value=\'40000\'}if(o.value&&!this.form.label.value)this.form.label.value=o.text.replace(/^👤 /,\'\')"><option value="">—</option>' . implode('', array_map(fn($g) => '<option value="' . (int)$g['id'] . '" data-ind="' . (int)!empty($g['individual']) . '">' . h((!empty($g['individual']) ? '👤 ' : '') . $g['name']) . '</option>', array_filter($groups, fn($g) => $g['active']))) . '</select></div><div><label>Autre montant (facultatif)</label><input type="text" inputmode="numeric" name="amount_other" placeholder="ex. 30000"></div><div><label>Pour quoi</label><input type="text" name="label" placeholder="ex. Groupe Semaine A / Privé M. Koné"></div><div><label>Mois concerné</label><input type="month" name="month" value="' . h($mois) . '"></div><div><label>Payé le</label><input type="date" name="paid_on" value="' . date('Y-m-d') . '"></div></div><p><button class="btn" type="submit">+ Enregistrer le paiement coach</button></p></form>';
   $q = $pdo->prepare('SELECT * FROM coach_payments WHERE month=? ORDER BY paid_on, id'); $q->execute([$mois]); $cp = $q->fetchAll();
   if ($cp) { echo '<div class="scroll"><table><tr><th>Coach</th><th>Pour quoi</th><th>Payé le</th><th>Montant</th><th></th></tr>'; foreach ($cp as $r) echo '<tr><td>' . h($coachName[$r['coach_id']] ?? '?') . '</td><td>' . h($r['label']) . '</td><td>' . h(date('d/m/Y', strtotime($r['paid_on']))) . '</td><td><b>' . $F($r['amount']) . '</b></td><td><form method="post" action="' . $act . '" onsubmit="return confirm(\'Supprimer ce paiement coach ?\')">' . $hid('cpay_del') . '<input type="hidden" name="pid" value="' . (int)$r['id'] . '"><button class="btn petit clair" type="submit">✕</button></form></td></tr>'; echo '</table></div>'; }
   else echo '<p class="muted">Aucun paiement coach pour ' . h($moisFr($mois)) . '.</p>';

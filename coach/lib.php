@@ -40,6 +40,8 @@ SQL);
   $icols = array_column($pdo->query('PRAGMA table_info(inscriptions)')->fetchAll(), 'name');
   foreach (['devoirs_token' => 'TEXT', 'devoirs_start' => 'TEXT', 'devoirs_error' => 'TEXT'] as $c => $t)
     if (!in_array($c, $icols, true)) try { $pdo->exec("ALTER TABLE inscriptions ADD COLUMN $c $t"); } catch (Throwable $e) {}
+  $gcols = array_column($pdo->query('PRAGMA table_info(groups)')->fetchAll(), 'name');
+  if (!in_array('individual', $gcols, true)) try { $pdo->exec('ALTER TABLE groups ADD COLUMN individual INTEGER NOT NULL DEFAULT 0'); } catch (Throwable $e) {}
   $ccols = array_column($pdo->query('PRAGMA table_info(coaches)')->fetchAll(), 'name');
   foreach (['whatsapp' => 'TEXT', 'rate' => 'INTEGER', 'contract_start' => 'TEXT', 'contract_months' => 'INTEGER', 'birth_date' => 'TEXT', 'address' => 'TEXT', 'id_file' => 'TEXT', 'signed_name' => 'TEXT', 'signed_at' => 'TEXT', 'signed_ip' => 'TEXT'] as $c => $t)
     if (!in_array($c, $ccols, true)) try { $pdo->exec("ALTER TABLE coaches ADD COLUMN $c $t"); } catch (Throwable $e) {}
@@ -204,7 +206,7 @@ function staff_devoirs(PDO $pdo, array $groups, string $date, callable $url): st
   foreach ($groups as $gid => $g) {
     $mine = array_filter($rows, fn($x) => (int)$x['group_id'] === (int)$gid);
     $ex = null; foreach ($mine as $x) if ($x['devoirs_token'] && !empty($by[$x['devoirs_token']]['exercise'])) { $ex = $by[$x['devoirs_token']]['exercise']; break; }
-    $out .= '<div class="card"><h2>' . h($g['name']) . '</h2>';
+    $out .= '<div class="card"><h2>' . h(group_label($g)) . '</h2>';
     if (!$mine) { $out .= '<p class="muted">Aucun étudiant dans ce groupe.</p></div>'; continue; }
     if ($ex) {
       $c = $ex['content'] ?? []; $w = $c['writing'][0] ?? null; $sp = $c['speaking'][0] ?? null;
@@ -305,3 +307,6 @@ function welcome_wa(string $name, ?string $whatsapp, ?string $exLink = null): st
     . "\nRéponds « Lu et approuvé » à ce message pour confirmer. À très vite !\nCoach Olivier";
   return 'https://wa.me/' . wa_num($whatsapp) . '?text=' . rawurlencode($txt);
 }
+
+/** Nom du groupe, avec le badge « 👤 Privé » pour un suivi individuel. */
+function group_label(array $g): string { return ($g['individual'] ?? 0) ? '👤 ' . $g['name'] . ' (suivi individuel)' : $g['name']; }

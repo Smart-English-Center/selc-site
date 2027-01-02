@@ -68,7 +68,7 @@ if ($g && isset($groups[$g]) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && $d <=
   $pres = [];
   if ($sess) { $a = $pdo->prepare('SELECT student_id, present FROM attendance WHERE session_id=?'); $a->execute([$sess['id']]); foreach ($a->fetchAll() as $r) $pres[$r['student_id']] = (int)$r['present']; }
   $ss = $pdo->prepare('SELECT * FROM students WHERE group_id=? AND active=1 AND suspended=0 ORDER BY name'); $ss->execute([$g]); $students = $ss->fetchAll();
-  echo '<div class="card"><h2>' . h($grp['name']) . ' · ' . h(fr_date($d)) . '</h2><form method="post">';
+  echo '<div class="card"><h2>' . h(group_label($grp)) . ' · ' . h(fr_date($d)) . '</h2><form method="post">';
   echo '<input type="hidden" name="t" value="' . h($t) . '"><input type="hidden" name="g" value="' . $g . '"><input type="hidden" name="d" value="' . h($d) . '">';
   echo '<div class="row"><div><label for="start">Début réel</label><input type="time" id="start" name="start" value="' . h($sess['start_time'] ?? $grp['start_time']) . '"></div>';
   echo '<div><label for="end">Fin réelle</label><input type="time" id="end" name="end" value="' . h($sess['end_time'] ?? $grp['end_time']) . '"></div></div>';
@@ -98,7 +98,7 @@ else {
     $chk->execute([$grp['id'], $dt]); $c = $chk->fetchColumn();
     $status = $c === false ? '<span class="pill r">À remplir</span>' : ($c ? '<span class="pill g">Annulé</span>' : '<span class="pill v">Rapporté</span>');
     if ($c === false && $dt === $today && minutes(date('H:i')) < minutes($grp['end_time'])) $status = '<span class="pill g">Aujourd\'hui</span>';
-    echo '<tr><td>' . h(fr_date($dt)) . '</td><td>' . h($grp['name']) . ' <span class="muted">' . h($grp['start_time']) . '–' . h($grp['end_time']) . '</span></td><td>' . $status . '</td><td><a class="btn petit" href="?t=' . h($t) . '&g=' . (int)$grp['id'] . '&d=' . h($dt) . '">' . ($c === false ? 'Remplir' : 'Modifier') . '</a></td></tr>';
+    echo '<tr><td>' . h(fr_date($dt)) . '</td><td>' . h(group_label($grp)) . ' <span class="muted">' . h($grp['start_time']) . '–' . h($grp['end_time']) . '</span></td><td>' . $status . '</td><td><a class="btn petit" href="?t=' . h($t) . '&g=' . (int)$grp['id'] . '&d=' . h($dt) . '">' . ($c === false ? 'Remplir' : 'Modifier') . '</a></td></tr>';
   }
   echo '</table></div>';
 }
